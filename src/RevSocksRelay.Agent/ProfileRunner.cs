@@ -279,7 +279,9 @@ public sealed class ProfileRunner
         IPAddress[] targets;
         try
         {
-            targets = await ResolveAsync(request.Host, exitIp.AddressFamily, ct).ConfigureAwait(false);
+            targets = await AddressResolver
+                .ResolveAsync(request.Host, exitIp.AddressFamily, ct)
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -363,19 +365,6 @@ public sealed class ProfileRunner
             }, ct).ConfigureAwait(false);
         }
         catch { /* baglanti zaten kopmus olabilir */ }
-    }
-
-    /// <summary>
-    /// Cikis IP'si IPv4 ise sadece IPv4, IPv6 ise sadece IPv6 sonuclari dondurulur:
-    /// bind edilmis bir soket farkli adres ailesine baglanamaz.
-    /// </summary>
-    private static async Task<IPAddress[]> ResolveAsync(string host, AddressFamily family, CancellationToken ct)
-    {
-        if (IPAddress.TryParse(host, out IPAddress? literal))
-            return literal.AddressFamily == family ? new[] { literal } : Array.Empty<IPAddress>();
-
-        IPAddress[] all = await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
-        return all.Where(a => a.AddressFamily == family).ToArray();
     }
 
     private static byte MapSocksCode(Exception? error) => error switch

@@ -21,8 +21,12 @@ public sealed class MainForm : Form
     private bool _minimizeNoticeShown;
     private bool _exiting;
 
+    /// <summary>Uplink listesindeki "sistem karar versin" secenegi.</summary>
+    private const string AutomaticUplink = "Otomatik (sistem yonlendirmesi)";
+
     private readonly TextBox _serverHost = new();
     private readonly NumericUpDown _serverPort = new();
+    private readonly ComboBox _uplink = new();
     private readonly CheckBox _useTls = new();
     private readonly CheckBox _skipCertValidation = new();
 
@@ -62,8 +66,8 @@ public sealed class MainForm : Form
         WireEvents();
 
         _config = AgentConfig.Load();
+        RefreshIpList();      // ApplyConfigToUi'den once: uplink listesi dolu olmali
         ApplyConfigToUi();
-        RefreshIpList();
         LoadProfilesIntoGrid();
         UpdateButtons();
         UpdateTray();
@@ -252,12 +256,24 @@ public sealed class MainForm : Form
             Padding = new Padding(10, 6, 10, 10),
         };
 
+        var rows = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 2,
+        };
+        rows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        rows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
         var flow = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
             WrapContents = false,
             FlowDirection = FlowDirection.LeftToRight,
+            Margin = new Padding(0),
         };
 
         flow.Controls.Add(new Label { Text = "Adres:", AutoSize = true, Margin = new Padding(0, 9, 4, 0) });
@@ -287,7 +303,40 @@ public sealed class MainForm : Form
         _skipCertValidation.Margin = new Padding(0, 8, 0, 0);
         flow.Controls.Add(_skipCertValidation);
 
-        box.Controls.Add(flow);
+        // Ikinci satir: tunelin hangi yerel baglantidan gececegi.
+        var uplinkRow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            Margin = new Padding(0, 6, 0, 0),
+        };
+
+        uplinkRow.Controls.Add(new Label
+        {
+            Text = "Baglanti arayuzu:",
+            AutoSize = true,
+            Margin = new Padding(0, 9, 4, 0),
+        });
+
+        _uplink.DropDownStyle = ComboBoxStyle.DropDownList;
+        _uplink.Width = 260;
+        _uplink.Margin = new Padding(0, 5, 12, 0);
+        uplinkRow.Controls.Add(_uplink);
+
+        uplinkRow.Controls.Add(new Label
+        {
+            Text = "Tunelin tum trafigi buradan gecer - kotali hatti secme.",
+            AutoSize = true,
+            ForeColor = SystemColors.GrayText,
+            Margin = new Padding(0, 9, 0, 0),
+        });
+
+        rows.Controls.Add(flow, 0, 0);
+        rows.Controls.Add(uplinkRow, 0, 1);
+
+        box.Controls.Add(rows);
         return box;
     }
 
@@ -434,7 +483,27 @@ public sealed class MainForm : Form
         _serverPort.Value = Math.Clamp(_config.ServerPort, 1, 65535);
         _useTls.Checked = _config.UseTls;
         _skipCertValidation.Checked = _config.SkipCertificateValidation;
+        SelectUplink(_config.UplinkIp);
     }
+
+    private void SelectUplink(string? ip)
+    {
+        if (_uplink.Items.Count == 0) _uplink.Items.Add(AutomaticUplink);
+
+        if (string.IsNullOrWhiteSpace(ip))
+        {
+            _uplink.SelectedIndex = 0;
+            return;
+        }
+
+        // Kayitli adres artik makinede olmayabilir; yine de secilebilir kalsin ki
+        // kullanici farkinda olmadan baska bir hatta dusmesin.
+        if (!_uplink.Items.Contains(ip)) _uplink.Items.Add(ip);
+        _uplink.SelectedItem = ip;
+    }
+
+    private string? ReadUplink()
+        => _uplink.SelectedIndex <= 0 ? null : _uplink.SelectedItem as string;
 
     private void LoadProfilesIntoGrid()
     {
@@ -493,6 +562,14 @@ public sealed class MainForm : Form
         foreach (string value in existing)
             EnsureIpItem(value);
 
+        // Baglanti arayuzu listesi de tazelensin, secim korunsun.
+        string? selectedUplink = ReadUplink();
+        _uplink.Items.Clear();
+        _uplink.Items.Add(AutomaticUplink);
+        foreach (LocalAddress address in addresses)
+            _uplink.Items.Add(address.Address);
+        SelectUplink(selectedUplink);
+
         AppendLog($"Yerel adresler: {string.Join(", ", addresses.Select(a => $"{a.Address} ({a.InterfaceName})"))}");
     }
 
@@ -528,6 +605,7 @@ public sealed class MainForm : Form
         _config.ServerPort = (int)_serverPort.Value;
         _config.UseTls = _useTls.Checked;
         _config.SkipCertificateValidation = _skipCertValidation.Checked;
+        _config.UplinkIp = ReadUplink();
         _config.Profiles = ReadProfilesFromGrid();
 
         try
@@ -557,6 +635,25 @@ public sealed class MainForm : Form
         {
             MessageBox.Show(this, "Main server adresi bos.", "RevSocksRelay", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
+        }
+
+        // Secili baglanti arayuzu makineden kalkmis olabilir; bind hatasini
+        // beklemek yerine simdi soyleyelim.
+        if (!string.IsNullOrWhiteSpace(_config.UplinkIp) &&
+            !LocalAddresses.List().Any(a => a.Address == _config.UplinkIp))
+        {
+            var answer = MessageBox.Show(this,
+                $"Secili baglanti arayuzu ({_config.UplinkIp}) bu makinede bulunamadi.\n\n"
+                + "Yine de denensin mi? Hayir derseniz sistem yonlendirmesi kullanilir.",
+                "RevSocksRelay", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
+
+            if (answer == DialogResult.Cancel) return;
+            if (answer == DialogResult.No)
+            {
+                _config.UplinkIp = null;
+                SelectUplink(null);
+                AppendLog("Baglanti arayuzu bulunamadi, sistem yonlendirmesine gecildi.");
+            }
         }
 
         List<AgentProfile> active = _config.Profiles.Where(p => p.Enabled).ToList();
@@ -708,6 +805,7 @@ public sealed class MainForm : Form
         _grid.ReadOnly = !enabled;
         _serverHost.Enabled = enabled;
         _serverPort.Enabled = enabled;
+        _uplink.Enabled = enabled;
         _useTls.Enabled = enabled;
         _skipCertValidation.Enabled = enabled;
         _addProfile.Enabled = enabled;

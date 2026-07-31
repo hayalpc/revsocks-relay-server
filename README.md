@@ -129,11 +129,15 @@ sudo ufw allow from <your-ip> to any port 1080     # SOCKS5 — restrict if you 
 Run `RevSocksRelayAgent.exe` on the machine you want traffic to exit from.
 
 1. **Relay server** — your VPS hostname and port (`7000`).
-2. Add one row per exit:
+2. **Uplink interface** — which local connection carries the tunnel itself. Leave it on
+   *Automatic* to follow the operating system's routing table, or pin it to one address.
+   See [below](#uplink-vs-exit) for why this matters on a machine with more than one
+   internet connection.
+3. Add one row per exit:
    - **Username / Password** — the credentials clients will use.
    - **Exit IP** — pick from the dropdown of local addresses. The agent binds this
      address when connecting to targets, so traffic leaves through that interface.
-3. Press **Start**.
+4. Press **Start**.
 
 Settings are saved to `agent.json` next to the executable.
 
@@ -172,6 +176,30 @@ username is what selects the route.
 
 ---
 
+## Uplink vs exit
+
+These are two different interfaces, and on a multi-homed machine you usually want to set
+both deliberately:
+
+| Setting | Scope | Which leg it controls |
+| --- | --- | --- |
+| **Uplink interface** | One per agent | Agent → relay server. Carries every byte of every tunnel. |
+| **Exit IP** | One per profile | Agent → target host. Decides the source address the target sees. |
+
+Proxied traffic crosses **both**. If the machine has a metered mobile connection
+alongside an unmetered one, pinning the uplink to the unmetered link keeps the tunnel off
+your data cap — regardless of which interface a profile exits from.
+
+The uplink is enforced by binding the socket, not by hinting to the router. If the chosen
+interface cannot reach the relay server, the agent reports the error and retries with
+backoff rather than silently falling back to another connection — which is the point:
+a silent fallback onto a metered link is exactly what you were trying to avoid.
+
+Because a bound socket cannot cross address families, an IPv4 uplink resolves the relay
+hostname to IPv4 only (and likewise for IPv6).
+
+---
+
 ## Multiple exits from one machine
 
 If the agent machine has several interfaces, add one row per interface with a different
@@ -206,6 +234,7 @@ decides which interface the traffic leaves through.
 | Key | Meaning |
 | --- | --- |
 | `ServerHost` / `ServerPort` | Relay server address |
+| `UplinkIp` | Local address to bind when connecting to the relay; empty means system routing |
 | `UseTls` | Must match the server setting |
 | `SkipCertificateValidation` | Accept any certificate (only relevant with TLS) |
 | `PinnedThumbprint` | If set, the server certificate's SHA-256 must match exactly |
@@ -305,6 +334,9 @@ Verified end to end with a relay server, two agents on different interfaces, and
 | Agent restarted | Re-registered automatically, traffic resumed |
 | Same username, different password | Rejected; existing session unaffected |
 | Trimmed single-file server | Identical behaviour after trimming |
+| Uplink pinned to a chosen interface | Relay saw the connection arrive from that exact address |
+| Uplink pinned to an interface with no route | Clear error, exponential backoff, no silent fallback |
+| Minimize to tray | Left the taskbar, process kept running |
 
 ---
 

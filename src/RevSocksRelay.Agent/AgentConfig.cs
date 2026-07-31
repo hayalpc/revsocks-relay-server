@@ -18,6 +18,16 @@ public sealed class AgentConfig
     public string ServerHost { get; set; } = "";
     public int ServerPort { get; set; } = 7000;
 
+    /// <summary>
+    /// Main server'a baglanirken bind edilecek yerel IP. Bos birakilirsa isletim
+    /// sisteminin yonlendirme tablosu karar verir.
+    ///
+    /// Tunelin tum trafigi bu arayuzden gecer; birden fazla internet baglantisi olan
+    /// bir makinede kotali hatta dusmesini engellemek icin acikca secilebilir.
+    /// Profillerdeki cikis IP'sinden bagimsizdir.
+    /// </summary>
+    public string? UplinkIp { get; set; }
+
     /// <summary>Sunucudaki UseTls ayari ile ayni olmali.</summary>
     public bool UseTls { get; set; }
 

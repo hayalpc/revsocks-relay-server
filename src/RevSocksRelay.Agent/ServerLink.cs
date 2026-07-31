@@ -1,4 +1,5 @@
-﻿using System.Net.Security;
+﻿using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -11,10 +12,9 @@ public static class ServerLink
 {
     public static async Task<FramedConnection> ConnectAsync(AgentConfig config, CancellationToken ct)
     {
-        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+        Socket socket = await OpenSocketAsync(config, ct).ConfigureAwait(false);
         try
         {
-            await socket.ConnectAsync(config.ServerHost, config.ServerPort, ct).ConfigureAwait(false);
             SocketTuning.Apply(socket);
 
             Stream stream = new NetworkStream(socket, ownsSocket: false);
@@ -37,6 +37,64 @@ public static class ServerLink
             socket.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Uplink IP secilmisse o yerel adrese bind ederek baglanir, aksi halde isletim
+    /// sisteminin yonlendirme tablosuna birakir.
+    /// </summary>
+    private static async Task<Socket> OpenSocketAsync(AgentConfig config, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(config.UplinkIp))
+        {
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+            try
+            {
+                await socket.ConnectAsync(config.ServerHost, config.ServerPort, ct).ConfigureAwait(false);
+                return socket;
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
+
+        if (!IPAddress.TryParse(config.UplinkIp, out IPAddress? uplink))
+            throw new InvalidOperationException($"Gecersiz baglanti arayuzu IP'si: {config.UplinkIp}");
+
+        IPAddress[] targets = await AddressResolver
+            .ResolveAsync(config.ServerHost, uplink.AddressFamily, ct)
+            .ConfigureAwait(false);
+
+        if (targets.Length == 0)
+        {
+            string family = uplink.AddressFamily == AddressFamily.InterNetworkV6 ? "IPv6" : "IPv4";
+            throw new InvalidOperationException(
+                $"{config.ServerHost} icin {family} adresi bulunamadi (baglanti arayuzu {uplink}).");
+        }
+
+        Exception? lastError = null;
+
+        foreach (IPAddress target in targets)
+        {
+            // Basarisiz bir connect denemesinden sonra ayni soket yeniden kullanilamaz;
+            // her aday adres icin yeni soket aciliyor.
+            var socket = new Socket(uplink.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+            try
+            {
+                socket.Bind(new IPEndPoint(uplink, 0));
+                await socket.ConnectAsync(target, config.ServerPort, ct).ConfigureAwait(false);
+                return socket;
+            }
+            catch (Exception ex)
+            {
+                lastError = ex;
+                socket.Dispose();
+            }
+        }
+
+        throw lastError ?? new SocketException((int)SocketError.HostUnreachable);
     }
 
     private static bool ValidateCertificate(AgentConfig config, X509Certificate? certificate, SslPolicyErrors errors)
