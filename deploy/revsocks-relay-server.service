@@ -1,0 +1,41 @@
+﻿[Unit]
+Description=RevSocksRelay Server (SOCKS5 relay + agent gateway)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=revsocks-relay
+Group=revsocks-relay
+WorkingDirectory=/opt/revsocks-relay
+ExecStart=/opt/revsocks-relay/revsocks-relay-server /etc/revsocks-relay/server.json
+
+Restart=always
+RestartSec=5
+
+# Headroom for many concurrent connections
+LimitNOFILE=65535
+
+# Creates /var/lib/revsocks-relay, writable by the service account.
+# A compressed single-file publish extracts native libraries at startup and needs a
+# writable directory for that — required under ProtectSystem=strict.
+StateDirectory=revsocks-relay
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/revsocks-relay/bundle
+Environment=HOME=/var/lib/revsocks-relay
+
+# Logs go to journald: journalctl -u revsocks-relay-server -f
+StandardOutput=journal
+StandardError=journal
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=/opt/revsocks-relay /etc/revsocks-relay
+
+[Install]
+WantedBy=multi-user.target

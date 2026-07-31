@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RevSocksRelay.Agent/RevSocksRelay.Agent.csproj" />
+    <Project Path="src/RevSocksRelay.Protocol/RevSocksRelay.Protocol.csproj" />
+    <Project Path="src/RevSocksRelay.Server/RevSocksRelay.Server.csproj" />
+  </Folder>
+</Solution>

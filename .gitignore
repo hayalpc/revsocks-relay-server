@@ -1,0 +1,25 @@
+## Build output
+bin/
+obj/
+publish/
+[Dd]ebug/
+[Rr]elease/
+artifacts/
+
+## IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userprefs
+
+## Runtime files — generated on first launch, never commit
+server.json
+agent.json
+*.pfx
+*.log
+
+## OS
+Thumbs.db
+.DS_Store
