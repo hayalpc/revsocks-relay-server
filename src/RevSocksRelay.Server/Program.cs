@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography.X509Certificates;
+using System.Security.Cryptography.X509Certificates;
 using RevSocksRelay.Server;
 
 string configPath = args.Length > 0
@@ -52,7 +52,7 @@ var status = Task.Run(async () =>
         catch (OperationCanceledException) { break; }
 
         var agents = registry.Snapshot();
-        Log.Info($"Durum: {agents.Count} agent kayitli â€” " +
+        Log.Info($"Durum: {agents.Count} agent kayitli - " +
                  string.Join(", ", agents.Select(a => $"{a.Username}(havuz={a.PooledWorkerCount})")));
     }
 });

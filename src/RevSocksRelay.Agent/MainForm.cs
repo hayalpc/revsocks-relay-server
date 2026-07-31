@@ -1,11 +1,26 @@
-﻿using System.ComponentModel;
+using System.Drawing.Drawing2D;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace RevSocksRelay.Agent;
 
 public sealed class MainForm : Form
 {
+    /// <summary>Tepsi ikonunun rengi ile anlatilan toplu durum.</summary>
+    private enum TrayState { Stopped, Connecting, Partial, Registered, Error }
+
+    private readonly NotifyIcon _tray = new();
+    private readonly ContextMenuStrip _trayMenu = new();
+    private readonly ToolStripMenuItem _trayShow = new("Pencereyi Goster");
+    private readonly ToolStripMenuItem _trayStart = new("Baslat");
+    private readonly ToolStripMenuItem _trayStop = new("Durdur");
+    private readonly ToolStripMenuItem _trayExit = new("Cikis");
+    private readonly Dictionary<TrayState, Icon> _trayIcons = new();
+
+    private bool _minimizeNoticeShown;
+    private bool _exiting;
+
     private readonly TextBox _serverHost = new();
     private readonly NumericUpDown _serverPort = new();
     private readonly CheckBox _useTls = new();
@@ -43,6 +58,7 @@ public sealed class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
 
         BuildLayout();
+        BuildTray();
         WireEvents();
 
         _config = AgentConfig.Load();
@@ -50,6 +66,155 @@ public sealed class MainForm : Form
         RefreshIpList();
         LoadProfilesIntoGrid();
         UpdateButtons();
+        UpdateTray();
+    }
+
+    // ---------------------------------------------------------------- Tepsi
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyIcon(IntPtr handle);
+
+    private void BuildTray()
+    {
+        foreach (TrayState state in Enum.GetValues<TrayState>())
+            _trayIcons[state] = CreateStatusIcon(ColorOf(state));
+
+        Icon = _trayIcons[TrayState.Stopped];
+
+        _trayShow.Font = new Font(_trayShow.Font, FontStyle.Bold);
+        _trayMenu.Items.AddRange(new ToolStripItem[]
+        {
+            _trayShow,
+            new ToolStripSeparator(),
+            _trayStart,
+            _trayStop,
+            new ToolStripSeparator(),
+            _trayExit,
+        });
+
+        _tray.Icon = _trayIcons[TrayState.Stopped];
+        _tray.Text = "RevSocksRelay Agent";
+        _tray.ContextMenuStrip = _trayMenu;
+        _tray.Visible = true;
+    }
+
+    /// <summary>
+    /// Durum rengini tasiyan bir daire cizer. Ikon dosyasi tasimamak icin calisma
+    /// aninda uretiliyor; her durum icin bir kez yapilip yeniden kullaniliyor.
+    /// </summary>
+    private static Icon CreateStatusIcon(Color color)
+    {
+        using var bitmap = new Bitmap(32, 32);
+
+        using (Graphics g = Graphics.FromImage(bitmap))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.Transparent);
+
+            using var fill = new SolidBrush(color);
+            using var edge = new Pen(Color.FromArgb(120, 0, 0, 0), 2f);
+            g.FillEllipse(fill, 3, 3, 26, 26);
+            g.DrawEllipse(edge, 3, 3, 26, 26);
+
+            // Ust sol tarafa hafif bir parlaklik, kucuk boyutta daha okunakli duruyor.
+            using var gloss = new SolidBrush(Color.FromArgb(60, 255, 255, 255));
+            g.FillEllipse(gloss, 8, 7, 14, 9);
+        }
+
+        IntPtr handle = bitmap.GetHicon();
+        try
+        {
+            using var temp = Icon.FromHandle(handle);
+            return (Icon)temp.Clone();
+        }
+        finally
+        {
+            DestroyIcon(handle);
+        }
+    }
+
+    private static Color ColorOf(TrayState state) => state switch
+    {
+        TrayState.Registered => Color.FromArgb(40, 170, 70),
+        TrayState.Partial => Color.FromArgb(225, 165, 30),
+        TrayState.Connecting => Color.FromArgb(225, 165, 30),
+        TrayState.Error => Color.FromArgb(205, 55, 45),
+        _ => Color.FromArgb(150, 155, 160),
+    };
+
+    private void UpdateTray()
+    {
+        TrayState state;
+        string detail;
+
+        if (!_running || _runners.Count == 0)
+        {
+            state = TrayState.Stopped;
+            detail = "durduruldu";
+        }
+        else
+        {
+            int registered = _runners.Count(r => r.State == RunnerState.Registered);
+            int failed = _runners.Count(r => r.State is RunnerState.Rejected or RunnerState.Error);
+
+            if (registered == _runners.Count)
+            {
+                state = TrayState.Registered;
+                detail = $"{registered} profil kayitli";
+            }
+            else if (registered > 0)
+            {
+                state = TrayState.Partial;
+                detail = $"{registered}/{_runners.Count} kayitli";
+            }
+            else if (failed == _runners.Count)
+            {
+                state = TrayState.Error;
+                detail = "baglanti yok";
+            }
+            else
+            {
+                state = TrayState.Connecting;
+                detail = "baglaniyor";
+            }
+        }
+
+        _tray.Icon = _trayIcons[state];
+        Icon = _trayIcons[state];
+
+        // NotifyIcon.Text 63 karakteri asamaz.
+        string text = $"RevSocksRelay Agent - {detail}";
+        _tray.Text = text.Length > 63 ? text[..60] + "..." : text;
+
+        _trayStart.Enabled = !_running;
+        _trayStop.Enabled = _running;
+    }
+
+    private void MinimizeToTray()
+    {
+        Hide();
+        ShowInTaskbar = false;
+
+        if (!_minimizeNoticeShown)
+        {
+            _minimizeNoticeShown = true;
+            _tray.ShowBalloonTip(4000, "RevSocksRelay Agent",
+                "Arka planda calismaya devam ediyor. Geri acmak icin simgeye cift tikla, "
+                + "kapatmak icin sag tik > Cikis.",
+                ToolTipIcon.Info);
+        }
+    }
+
+    private void RestoreFromTray()
+    {
+        // Once durumu duzelt, sonra goster: aksi halde pencere bir an
+        // simge durumunda gorunup sonra aciliyor.
+        ShowInTaskbar = true;
+        WindowState = FormWindowState.Normal;
+        Show();
+        Activate();
+        BringToFront();
     }
 
     // ------------------------------------------------------------------ UI
@@ -241,7 +406,24 @@ public sealed class MainForm : Form
         _refreshTimer.Tick += (_, _) => RefreshRunnerColumns();
         _refreshTimer.Start();
 
+        // Simge durumuna kucultulunce gorev cubugundan cikip tepsiye insin.
+        Resize += (_, _) =>
+        {
+            if (WindowState == FormWindowState.Minimized) MinimizeToTray();
+        };
+
+        // Sol tik de cift tik da geri acsin; sag tik menuyu acar.
+        _tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) RestoreFromTray();
+        };
+        _trayShow.Click += (_, _) => RestoreFromTray();
+        _trayStart.Click += (_, _) => StartAll();
+        _trayStop.Click += async (_, _) => await StopAllAsync();
+        _trayExit.Click += (_, _) => { _exiting = true; Close(); };
+
         FormClosing += OnFormClosing;
+        FormClosed += OnFormClosed;
     }
 
     // -------------------------------------------------------------- Config
@@ -439,6 +621,7 @@ public sealed class MainForm : Form
         _running = true;
         SetEditingEnabled(false);
         UpdateButtons();
+        UpdateTray();
         AppendLog($"{_runners.Count} profil baslatildi.");
     }
 
@@ -471,10 +654,15 @@ public sealed class MainForm : Form
         _running = false;
         SetEditingEnabled(true);
         UpdateButtons();
+        UpdateTray();
         AppendLog("Durduruldu.");
     }
 
-    private void OnRunnerStateChanged(ProfileRunner runner) => RunOnUi(() => UpdateRow(runner));
+    private void OnRunnerStateChanged(ProfileRunner runner) => RunOnUi(() =>
+    {
+        UpdateRow(runner);
+        UpdateTray();
+    });
 
     private void OnRunnerMessage(ProfileRunner runner, string message)
         => RunOnUi(() => AppendLog($"[{runner.Profile.Username}] {message}"));
@@ -484,7 +672,7 @@ public sealed class MainForm : Form
         if (!_rows.TryGetValue(runner, out DataGridViewRow? row)) return;
         if (row.Index < 0) return;
 
-        row.Cells[_colStatus.Index].Value = $"{Describe(runner.State)} â€” {runner.StateDetail}";
+        row.Cells[_colStatus.Index].Value = $"{Describe(runner.State)} - {runner.StateDetail}";
         row.Cells[_colPool.Index].Value = runner.State == RunnerState.Registered
             ? runner.IdleWorkers.ToString()
             : "-";
@@ -565,6 +753,15 @@ public sealed class MainForm : Form
 
     private async void OnFormClosing(object? sender, FormClosingEventArgs e)
     {
+        // Profiller calisirken pencereyi kapatmak tuneli de oldurur. Bunun yerine
+        // tepsiye in; gercekten cikmak icin tepsi menusundeki "Cikis" var.
+        if (_running && !_exiting && e.CloseReason == CloseReason.UserClosing)
+        {
+            e.Cancel = true;
+            MinimizeToTray();
+            return;
+        }
+
         _refreshTimer.Stop();
 
         if (_running)
@@ -578,5 +775,15 @@ public sealed class MainForm : Form
         }
 
         SaveConfig(showConfirmation: false);
+    }
+
+    private void OnFormClosed(object? sender, FormClosedEventArgs e)
+    {
+        _tray.Visible = false;
+        _tray.Dispose();
+
+        Icon = null;
+        foreach (Icon icon in _trayIcons.Values) icon.Dispose();
+        _trayIcons.Clear();
     }
 }

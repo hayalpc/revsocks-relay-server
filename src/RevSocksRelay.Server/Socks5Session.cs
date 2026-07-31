@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using RevSocksRelay.Protocol;
@@ -133,7 +133,7 @@ public sealed class Socks5Session
             catch (Exception ex)
             {
                 await WriteReplyAsync(stream, Socks5.RepGeneralFailure, null, 0, ct).ConfigureAwait(false);
-                Log.Warn($"#{_id} [{username}] {host}:{port} â€” worker hatasi: {ex.Message}");
+                Log.Warn($"#{_id} [{username}] {host}:{port} - worker hatasi: {ex.Message}");
                 return;
             }
 
@@ -142,7 +142,7 @@ public sealed class Socks5Session
                 var fail = response.Json<TaskFail>();
                 byte code = fail?.SocksCode ?? Socks5.RepGeneralFailure;
                 await WriteReplyAsync(stream, code, null, 0, ct).ConfigureAwait(false);
-                Log.Info($"#{_id} [{username}] {host}:{port} basarisiz â€” {fail?.Message ?? "bilinmiyor"} (kod 0x{code:X2})");
+                Log.Info($"#{_id} [{username}] {host}:{port} basarisiz - {fail?.Message ?? "bilinmiyor"} (kod 0x{code:X2})");
                 return;
             }
 

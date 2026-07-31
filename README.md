@@ -141,6 +141,23 @@ The **Status** column shows `Registered` (green), `Connecting` / `Reconnecting`
 (orange), or `Rejected` / `Error` (red). **Pool** shows how many worker connections are
 currently parked and ready.
 
+#### Running in the background
+
+Minimizing the window sends the agent to the notification area instead of the taskbar,
+and the tray icon is colour-coded so you can read its state at a glance:
+
+| Icon | Meaning |
+| --- | --- |
+| Grey | Stopped |
+| Amber | Connecting, or only some profiles registered |
+| Green | All profiles registered |
+| Red | No profile could connect |
+
+Left-click the icon to bring the window back, right-click for a menu with **Show**,
+**Start**, **Stop** and **Exit**. Closing the window while profiles are running also
+minimizes to the tray rather than killing the tunnels — use **Exit** in the tray menu to
+actually quit.
+
 ### 4. Client
 
 ```bash

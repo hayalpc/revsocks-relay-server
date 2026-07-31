@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using RevSocksRelay.Protocol;
@@ -145,7 +145,7 @@ public sealed class ProfileRunner
         _poolTarget = Math.Max(1, accepted.PoolSize);
         int heartbeat = Math.Max(5, accepted.HeartbeatSeconds);
 
-        SetState(RunnerState.Registered, $"Kayitli â€” cikis {Profile.ExitIp}");
+        SetState(RunnerState.Registered, $"Kayitli - cikis {Profile.ExitIp}");
         Emit($"Kaydolundu. Havuz hedefi: {_poolTarget}, heartbeat: {heartbeat} sn");
 
         using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -324,7 +324,7 @@ public sealed class ProfileRunner
         if (target is null)
         {
             await FailAsync(connection, MapSocksCode(lastError),
-                $"{request.Host}:{request.Port} â€” {lastError?.Message ?? "baglanilamadi"}", ct).ConfigureAwait(false);
+                $"{request.Host}:{request.Port} - {lastError?.Message ?? "baglanilamadi"}", ct).ConfigureAwait(false);
             return;
         }
 

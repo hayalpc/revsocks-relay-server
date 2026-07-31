@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
@@ -128,7 +128,7 @@ public sealed class RelayListener
                 HeartbeatSeconds = _config.HeartbeatSeconds,
             }).ConfigureAwait(false);
 
-            Log.Info($"[{session.Username}] Agent kaydoldu â€” {remote}, cikis IP {session.ExitIp}");
+            Log.Info($"[{session.Username}] Agent kaydoldu - {remote}, cikis IP {session.ExitIp}");
 
             await session.RunAsync().ConfigureAwait(false);
         }
