@@ -7,7 +7,7 @@ using RevSocksRelay.Protocol;
 
 namespace RevSocksRelay.Agent;
 
-/// <summary>Main server'a giden baglantiyi kurar (opsiyonel TLS ile).</summary>
+/// <summary>Establishes the connection to the main server (optionally with TLS).</summary>
 public static class ServerLink
 {
     public static async Task<FramedConnection> ConnectAsync(AgentConfig config, CancellationToken ct)
@@ -40,8 +40,8 @@ public static class ServerLink
     }
 
     /// <summary>
-    /// Uplink IP secilmisse o yerel adrese bind ederek baglanir, aksi halde isletim
-    /// sisteminin yonlendirme tablosuna birakir.
+    /// If an uplink IP is selected, binds to that local address before connecting;
+    /// otherwise leaves it to the operating system's routing table.
     /// </summary>
     private static async Task<Socket> OpenSocketAsync(AgentConfig config, CancellationToken ct)
     {
@@ -61,7 +61,7 @@ public static class ServerLink
         }
 
         if (!IPAddress.TryParse(config.UplinkIp, out IPAddress? uplink))
-            throw new InvalidOperationException($"Gecersiz baglanti arayuzu IP'si: {config.UplinkIp}");
+            throw new InvalidOperationException($"Invalid network interface IP: {config.UplinkIp}");
 
         IPAddress[] targets = await AddressResolver
             .ResolveAsync(config.ServerHost, uplink.AddressFamily, ct)
@@ -71,15 +71,15 @@ public static class ServerLink
         {
             string family = uplink.AddressFamily == AddressFamily.InterNetworkV6 ? "IPv6" : "IPv4";
             throw new InvalidOperationException(
-                $"{config.ServerHost} icin {family} adresi bulunamadi (baglanti arayuzu {uplink}).");
+                $"No {family} address found for {config.ServerHost} (network interface {uplink}).");
         }
 
         Exception? lastError = null;
 
         foreach (IPAddress target in targets)
         {
-            // Basarisiz bir connect denemesinden sonra ayni soket yeniden kullanilamaz;
-            // her aday adres icin yeni soket aciliyor.
+            // After a failed connect attempt the same socket can't be reused;
+            // a new socket is opened for each candidate address.
             var socket = new Socket(uplink.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
             try
             {

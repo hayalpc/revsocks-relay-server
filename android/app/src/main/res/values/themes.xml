@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose kendi temasini yonetiyor; platform temasi yalnizca action bar'i kaldiriyor. -->
+    <style name="Theme.RevSocksRelay" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

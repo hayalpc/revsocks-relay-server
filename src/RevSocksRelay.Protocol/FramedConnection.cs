@@ -21,19 +21,19 @@ public readonly struct Frame
         if (Payload.Length == 0) return null;
 
         var info = ProtocolJsonContext.Default.GetTypeInfo(typeof(T)) as JsonTypeInfo<T>
-            ?? throw new InvalidOperationException($"{typeof(T).Name} ProtocolJsonContext'te tanimli degil.");
+            ?? throw new InvalidOperationException($"{typeof(T).Name} is not defined in ProtocolJsonContext.");
 
         return JsonSerializer.Deserialize(Payload, info);
     }
 
     public T JsonRequired<T>() where T : class
-        => Json<T>() ?? throw new InvalidDataException($"{Type} frame payload'i bos ya da gecersiz.");
+        => Json<T>() ?? throw new InvalidDataException($"{Type} frame payload is empty or invalid.");
 }
 
 /// <summary>
-/// Uzunluk onekli frame katmani: [1 bayt tip][4 bayt BE uzunluk][UTF8 JSON].
-/// TaskOk/TaskFail sonrasi framing biter ve <see cref="Stream"/> uzerinden ham
-/// bayt aktarimina gecilir.
+/// Length-prefixed frame layer: [1 byte type][4 byte BE length][UTF8 JSON].
+/// After TaskOk/TaskFail, framing ends and raw byte transfer takes over via
+/// <see cref="Stream"/>.
 /// </summary>
 public sealed class FramedConnection : IDisposable
 {
@@ -64,13 +64,13 @@ public sealed class FramedConnection : IDisposable
         else
         {
             JsonTypeInfo info = ProtocolJsonContext.Default.GetTypeInfo(payload.GetType())
-                ?? throw new InvalidOperationException($"{payload.GetType().Name} ProtocolJsonContext'te tanimli degil.");
+                ?? throw new InvalidOperationException($"{payload.GetType().Name} is not defined in ProtocolJsonContext.");
 
             body = JsonSerializer.SerializeToUtf8Bytes(payload, info);
         }
 
         if (body.Length > MaxPayload)
-            throw new InvalidOperationException($"Frame payload'i cok buyuk: {body.Length}");
+            throw new InvalidOperationException($"Frame payload too large: {body.Length}");
 
         byte[] buffer = new byte[5 + body.Length];
         buffer[0] = (byte)type;
@@ -97,7 +97,7 @@ public sealed class FramedConnection : IDisposable
         uint length = BinaryPrimitives.ReadUInt32BigEndian(_header.AsSpan(1, 4));
 
         if (length > MaxPayload)
-            throw new InvalidDataException($"Frame uzunlugu sinir disi: {length}");
+            throw new InvalidDataException($"Frame length out of bounds: {length}");
 
         if (length == 0)
             return new Frame(type, Array.Empty<byte>());
@@ -107,7 +107,7 @@ public sealed class FramedConnection : IDisposable
         return new Frame(type, payload);
     }
 
-    /// <summary>Belirtilen sure icinde frame gelmezse TimeoutException firlatir.</summary>
+    /// <summary>Throws TimeoutException if no frame arrives within the given time.</summary>
     public async Task<Frame> ReceiveAsync(TimeSpan timeout, CancellationToken ct = default)
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -118,7 +118,7 @@ public sealed class FramedConnection : IDisposable
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new TimeoutException($"Frame {timeout.TotalSeconds:0.#} sn icinde gelmedi.");
+            throw new TimeoutException($"No frame arrived within {timeout.TotalSeconds:0.#} s.");
         }
     }
 
@@ -126,8 +126,8 @@ public sealed class FramedConnection : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
-        try { Stream.Dispose(); } catch { /* yoksay */ }
-        try { Socket.Dispose(); } catch { /* yoksay */ }
+        try { Stream.Dispose(); } catch { /* ignore */ }
+        try { Socket.Dispose(); } catch { /* ignore */ }
         _writeLock.Dispose();
     }
 }

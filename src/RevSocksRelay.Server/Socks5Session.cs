@@ -6,8 +6,8 @@ using RevSocksRelay.Protocol;
 namespace RevSocksRelay.Server;
 
 /// <summary>
-/// Tek bir SOCKS5 client baglantisi: el sikisma, kimlik dogrulama, CONNECT ve
-/// ardindan ilgili agent'in worker kanaliyla cift yonlu aktarim.
+/// A single SOCKS5 client connection: handshake, authentication, CONNECT, and then
+/// bidirectional transfer over the relevant agent's worker channel.
 /// </summary>
 public sealed class Socks5Session
 {
@@ -46,7 +46,7 @@ public sealed class Socks5Session
 
             if (head[0] != Socks5.Version)
             {
-                Log.Debug($"#{_id} {remote} SOCKS5 olmayan istek (ver={head[0]}).");
+                Log.Debug($"#{_id} {remote} non-SOCKS5 request (ver={head[0]}).");
                 return;
             }
 
@@ -54,11 +54,11 @@ public sealed class Socks5Session
             if (methods.Length > 0)
                 await stream.ReadExactlyAsync(methods.AsMemory(0, methods.Length), hct).ConfigureAwait(false);
 
-            // Yonlendirme username'e bagli oldugu icin kimlik dogrulama zorunlu.
+            // Authentication is mandatory because routing depends on the username.
             if (!methods.Contains(Socks5.AuthUserPass))
             {
                 await stream.WriteAsync(new byte[] { Socks5.Version, Socks5.AuthNoAcceptable }, hct).ConfigureAwait(false);
-                Log.Debug($"#{_id} {remote} username/password auth desteklemiyor.");
+                Log.Debug($"#{_id} {remote} does not support username/password auth.");
                 return;
             }
 
@@ -86,7 +86,7 @@ public sealed class Socks5Session
             if (agent is null)
             {
                 await stream.WriteAsync(new byte[] { Socks5.AuthSubVersion, Socks5.AuthStatusFail }, hct).ConfigureAwait(false);
-                Log.Warn($"#{_id} {remote} kimlik dogrulama basarisiz (user='{username}').");
+                Log.Warn($"#{_id} {remote} authentication failed (user='{username}').");
                 return;
             }
 
@@ -101,7 +101,7 @@ public sealed class Socks5Session
             if (request[1] != Socks5.CmdConnect)
             {
                 await WriteReplyAsync(stream, Socks5.RepCommandNotSupported, null, 0, hct).ConfigureAwait(false);
-                Log.Debug($"#{_id} {remote} desteklenmeyen komut: {request[1]}");
+                Log.Debug($"#{_id} {remote} unsupported command: {request[1]}");
                 return;
             }
 
@@ -112,16 +112,16 @@ public sealed class Socks5Session
                 return;
             }
 
-            // --- 4. Agent'tan worker al --------------------------------------
+            // --- 4. Acquire a worker from the agent --------------------------
             worker = await agent.AcquireWorkerAsync(ct).ConfigureAwait(false);
             if (worker is null)
             {
                 await WriteReplyAsync(stream, Socks5.RepGeneralFailure, null, 0, ct).ConfigureAwait(false);
-                Log.Warn($"#{_id} [{username}] kullanilabilir worker yok, {host}:{port} reddedildi.");
+                Log.Warn($"#{_id} [{username}] no available worker, {host}:{port} rejected.");
                 return;
             }
 
-            // --- 5. Hedefe baglanma istegi -----------------------------------
+            // --- 5. Request to connect to the target -------------------------
             Frame response;
             try
             {
@@ -133,7 +133,7 @@ public sealed class Socks5Session
             catch (Exception ex)
             {
                 await WriteReplyAsync(stream, Socks5.RepGeneralFailure, null, 0, ct).ConfigureAwait(false);
-                Log.Warn($"#{_id} [{username}] {host}:{port} - worker hatasi: {ex.Message}");
+                Log.Warn($"#{_id} [{username}] {host}:{port} - worker error: {ex.Message}");
                 return;
             }
 
@@ -142,14 +142,14 @@ public sealed class Socks5Session
                 var fail = response.Json<TaskFail>();
                 byte code = fail?.SocksCode ?? Socks5.RepGeneralFailure;
                 await WriteReplyAsync(stream, code, null, 0, ct).ConfigureAwait(false);
-                Log.Info($"#{_id} [{username}] {host}:{port} basarisiz - {fail?.Message ?? "bilinmiyor"} (kod 0x{code:X2})");
+                Log.Info($"#{_id} [{username}] {host}:{port} failed - {fail?.Message ?? "unknown"} (code 0x{code:X2})");
                 return;
             }
 
             if (response.Type != FrameType.TaskOk)
             {
                 await WriteReplyAsync(stream, Socks5.RepGeneralFailure, null, 0, ct).ConfigureAwait(false);
-                Log.Warn($"#{_id} [{username}] worker beklenmeyen frame dondurdu: {response.Type}");
+                Log.Warn($"#{_id} [{username}] worker returned an unexpected frame: {response.Type}");
                 return;
             }
 
@@ -157,26 +157,26 @@ public sealed class Socks5Session
             IPAddress? bound = IPAddress.TryParse(ok?.BndAddr ?? "", out var parsed) ? parsed : null;
             await WriteReplyAsync(stream, Socks5.RepSucceeded, bound, ok?.BndPort ?? 0, ct).ConfigureAwait(false);
 
-            Log.Info($"#{_id} [{username}] {remote} -> {host}:{port} (cikis {agent.ExitIp})");
+            Log.Info($"#{_id} [{username}] {remote} -> {host}:{port} (exit {agent.ExitIp})");
 
-            // --- 6. Ham aktarim ----------------------------------------------
+            // --- 6. Raw transfer ---------------------------------------------
             await Relay.RunAsync(
                 stream, _socket,
                 worker.Connection.Stream, worker.Connection.Socket,
                 ct).ConfigureAwait(false);
 
-            Log.Debug($"#{_id} [{username}] {host}:{port} aktarimi bitti.");
+            Log.Debug($"#{_id} [{username}] {host}:{port} transfer finished.");
         }
         catch (OperationCanceledException) { }
         catch (EndOfStreamException) { }
         catch (IOException ex) { Log.Debug($"#{_id} {remote} IO: {ex.Message}"); }
-        catch (SocketException ex) { Log.Debug($"#{_id} {remote} soket: {ex.SocketErrorCode}"); }
-        catch (Exception ex) { Log.Warn($"#{_id} {remote} hata: {ex.Message}"); }
+        catch (SocketException ex) { Log.Debug($"#{_id} {remote} socket: {ex.SocketErrorCode}"); }
+        catch (Exception ex) { Log.Warn($"#{_id} {remote} error: {ex.Message}"); }
         finally
         {
             worker?.Dispose();
             stream?.Dispose();
-            try { _socket.Dispose(); } catch { /* yoksay */ }
+            try { _socket.Dispose(); } catch { /* ignore */ }
         }
     }
 
@@ -212,8 +212,8 @@ public sealed class Socks5Session
                 if (raw.Length > 0)
                     await stream.ReadExactlyAsync(raw.AsMemory(0, raw.Length), ct).ConfigureAwait(false);
 
-                // DNS cozumlemesi bilerek agent tarafinda yapilir: cikis noktasinin
-                // gordugu sonuc kullanilir ve sunucuda DNS sizintisi olmaz.
+                // DNS resolution is intentionally done on the agent side: the result seen
+                // by the exit point is used, and there's no DNS leak on the server.
                 host = Encoding.ASCII.GetString(raw);
                 break;
             }

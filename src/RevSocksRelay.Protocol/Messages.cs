@@ -2,19 +2,19 @@
 
 namespace RevSocksRelay.Protocol;
 
-/// <summary>Agent -> Server. Kalici kontrol kanalini acar ve kaydi olusturur.</summary>
+/// <summary>Agent -> Server. Opens the persistent control channel and registers.</summary>
 public sealed class HelloControl
 {
     public string Username { get; set; } = "";
     public string Password { get; set; } = "";
 
-    /// <summary>Agent makinesinde hedefe baglanirken bind edilecek yerel IP.</summary>
+    /// <summary>The local IP on the agent machine to bind to when connecting to the target.</summary>
     public string ExitIp { get; set; } = "";
 
     public string? AgentVersion { get; set; }
 }
 
-/// <summary>Agent -> Server. Havuza park edilecek bir veri kanali acar.</summary>
+/// <summary>Agent -> Server. Opens a data channel to be parked in the pool.</summary>
 public sealed class HelloWorker
 {
     public string Username { get; set; } = "";
@@ -37,31 +37,31 @@ public sealed class SpawnRequest
     public int Count { get; set; }
 }
 
-/// <summary>Server -> Agent (worker kanali). Hedefe baglan.</summary>
+/// <summary>Server -> Agent (worker channel). Connect to the target.</summary>
 public sealed class TaskRequest
 {
-    /// <summary>Host adi ya da IP. DNS cozumlemesi agent tarafinda yapilir.</summary>
+    /// <summary>Host name or IP. DNS resolution is done on the agent side.</summary>
     public string Host { get; set; } = "";
     public int Port { get; set; }
 }
 
 public sealed class TaskOk
 {
-    /// <summary>Agent'in hedefe baglanirken kullandigi yerel adres (SOCKS5 BND.ADDR).</summary>
+    /// <summary>The local address the agent used to connect to the target (SOCKS5 BND.ADDR).</summary>
     public string BndAddr { get; set; } = "0.0.0.0";
     public int BndPort { get; set; }
 }
 
 public sealed class TaskFail
 {
-    /// <summary>Client'a dondurulecek SOCKS5 reply kodu.</summary>
+    /// <summary>The SOCKS5 reply code to return to the client.</summary>
     public byte SocksCode { get; set; } = Socks5.RepGeneralFailure;
     public string? Message { get; set; }
 }
 
 /// <summary>
-/// Source-generated serializer. Reflection kullanilmadigi icin sunucu
-/// PublishTrimmed ile kucultulebiliyor.
+/// Source-generated serializer. Because no reflection is used, the server can be
+/// shrunk with PublishTrimmed.
 /// </summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

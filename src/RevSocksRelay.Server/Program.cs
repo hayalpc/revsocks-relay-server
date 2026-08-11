@@ -8,7 +8,7 @@ string configPath = args.Length > 0
 ServerConfig config = ServerConfig.LoadOrCreate(configPath);
 Log.Verbose = config.Verbose || Environment.GetEnvironmentVariable("REVSOCKS_RELAY_VERBOSE") == "1";
 
-Log.Info("RevSocksRelay sunucusu baslatiliyor...");
+Log.Info("Starting RevSocksRelay server...");
 Log.Info($"Config: {configPath}");
 
 X509Certificate2? certificate = null;
@@ -20,7 +20,7 @@ if (config.UseTls)
     }
     catch (Exception ex)
     {
-        Log.Error($"TLS sertifikasi hazirlanamadi: {ex.Message}");
+        Log.Error($"Failed to prepare TLS certificate: {ex.Message}");
         return 1;
     }
 }
@@ -34,13 +34,13 @@ using var shutdown = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
 {
     e.Cancel = true;
-    Log.Info("Kapatma istegi alindi (Ctrl+C).");
+    Log.Info("Shutdown request received (Ctrl+C).");
     shutdown.Cancel();
 };
 
 AppDomain.CurrentDomain.ProcessExit += (_, _) =>
 {
-    // systemd SIGTERM gonderdiginde buraya duser.
+    // This fires when systemd sends SIGTERM.
     if (!shutdown.IsCancellationRequested) shutdown.Cancel();
 };
 
@@ -52,8 +52,8 @@ var status = Task.Run(async () =>
         catch (OperationCanceledException) { break; }
 
         var agents = registry.Snapshot();
-        Log.Info($"Durum: {agents.Count} agent kayitli - " +
-                 string.Join(", ", agents.Select(a => $"{a.Username}(havuz={a.PooledWorkerCount})")));
+        Log.Info($"Status: {agents.Count} agents registered - " +
+                 string.Join(", ", agents.Select(a => $"{a.Username}(pool={a.PooledWorkerCount})")));
     }
 });
 
@@ -66,7 +66,7 @@ try
 catch (OperationCanceledException) { }
 catch (Exception ex)
 {
-    Log.Error($"Sunucu durdu: {ex}");
+    Log.Error($"Server stopped: {ex}");
     return 1;
 }
 finally
@@ -77,5 +77,5 @@ finally
     await status.ConfigureAwait(false);
 }
 
-Log.Info("Sunucu kapandi.");
+Log.Info("Server shut down.");
 return 0;

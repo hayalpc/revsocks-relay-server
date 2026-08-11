@@ -5,13 +5,13 @@ namespace RevSocksRelay.Protocol;
 public static class SocketTuning
 {
     /// <summary>
-    /// Relay soketleri icin ortak ayarlar. TCP keepalive, havuzda bosta bekleyen
-    /// worker baglantilarinin NAT tablolarindan dusmesini engeller.
+    /// Common settings for relay sockets. TCP keepalive prevents idle worker
+    /// connections waiting in the pool from being dropped from NAT tables.
     /// </summary>
     public static void Apply(Socket socket)
     {
         try { socket.NoDelay = true; }
-        catch { /* yoksay */ }
+        catch { /* ignore */ }
 
         try
         {
@@ -22,13 +22,13 @@ public static class SocketTuning
         }
         catch
         {
-            // Bazi platformlarda TcpKeepAlive* desteklenmiyor; kritik degil.
+            // TcpKeepAlive* isn't supported on some platforms; not critical.
         }
     }
 
     /// <summary>
-    /// Bosta bekleyen bir soketin hala canli olup olmadigini veri tuketmeden kontrol eder.
-    /// Okunabilir ama Available == 0 ise karsi taraf FIN gondermis demektir.
+    /// Checks whether an idle socket is still alive without consuming data.
+    /// If it's readable but Available == 0, the other side has sent a FIN.
     /// </summary>
     public static bool IsAlive(Socket socket)
     {

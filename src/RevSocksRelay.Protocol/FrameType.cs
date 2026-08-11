@@ -1,9 +1,9 @@
 ﻿namespace RevSocksRelay.Protocol;
 
 /// <summary>
-/// Agent ile main server arasindaki kontrol mesajlarinin tipleri.
-/// Bir baglantinin ilk frame'i onun rolunu belirler: HelloControl -> kalici kontrol
-/// kanali, HelloWorker -> havuzda bekleyen veri kanali.
+/// Types of control messages between the agent and the main server.
+/// A connection's first frame determines its role: HelloControl -> persistent control
+/// channel, HelloWorker -> data channel waiting in the pool.
 /// </summary>
 public enum FrameType : byte
 {
@@ -16,10 +16,10 @@ public enum FrameType : byte
     Ping = 0x20,
     Pong = 0x21,
 
-    /// <summary>Havuz tukendi, agent yeni worker baglantilari acsin.</summary>
+    /// <summary>The pool is exhausted; the agent should open new worker connections.</summary>
     Spawn = 0x30,
 
-    /// <summary>Worker kanalindan agent'a is atamasi.</summary>
+    /// <summary>Work assignment from the worker channel to the agent.</summary>
     Task = 0x40,
     TaskOk = 0x41,
     TaskFail = 0x42,

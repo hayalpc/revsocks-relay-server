@@ -8,8 +8,9 @@ public static class Relay
     private const int BufferSize = 32 * 1024;
 
     /// <summary>
-    /// Iki akis arasinda cift yonlu aktarim. Bir yon EOF verdiginde karsi soketin
-    /// gonderme tarafi kapatilir (half-close), boylece diger yon verisini bitirebilir.
+    /// Bidirectional transfer between two streams. When one direction hits EOF, the
+    /// send side of the opposite socket is closed (half-close) so the other direction
+    /// can finish its data.
     /// </summary>
     public static async Task RunAsync(
         Stream a, Socket socketA,
@@ -45,7 +46,7 @@ public static class Relay
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
-            try { toSocket.Shutdown(SocketShutdown.Send); } catch { /* zaten kapali */ }
+            try { toSocket.Shutdown(SocketShutdown.Send); } catch { /* already closed */ }
         }
     }
 }

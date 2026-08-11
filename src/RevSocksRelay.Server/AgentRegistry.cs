@@ -4,9 +4,9 @@ using System.Text;
 namespace RevSocksRelay.Server;
 
 /// <summary>
-/// username -> aktif agent eslesmesi. Sunucuda onceden tanimli kullanici listesi
-/// yoktur; kimlik bilgisini agent kayit sirasinda belirler. Kayitli olmayan bir
-/// username ile gelen SOCKS5 client reddedilir.
+/// username -> active agent mapping. The server has no predefined user list;
+/// the credential is set by the agent at registration time. A SOCKS5 client
+/// arriving with an unregistered username is rejected.
 /// </summary>
 public sealed class AgentRegistry
 {
@@ -14,21 +14,21 @@ public sealed class AgentRegistry
     private readonly Dictionary<string, AgentSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Kaydi olusturur. Ayni username zaten kayitliysa: parola ayni ise eski oturum
-    /// dusurulup yenisi gecerli olur (kopan baglantidan sonra reconnect senaryosu),
-    /// parola farkli ise kayit reddedilir.
+    /// Registers the session. If the same username is already registered: if the password
+    /// matches, the old session is evicted and the new one takes over (reconnect after a
+    /// dropped connection); if the password differs, registration is rejected.
     /// </summary>
     public bool TryRegister(AgentSession session, out string? reason)
     {
         if (string.IsNullOrWhiteSpace(session.Username))
         {
-            reason = "Kullanici adi bos olamaz.";
+            reason = "Username cannot be empty.";
             return false;
         }
 
         if (string.IsNullOrEmpty(session.Password))
         {
-            reason = "Parola bos olamaz.";
+            reason = "Password cannot be empty.";
             return false;
         }
 
@@ -40,7 +40,7 @@ public sealed class AgentRegistry
             {
                 if (!SecureEquals(existing.Password, session.Password))
                 {
-                    reason = "Bu kullanici adi baska bir parola ile kayitli.";
+                    reason = "This username is registered with a different password.";
                     return false;
                 }
 
@@ -52,7 +52,7 @@ public sealed class AgentRegistry
 
         if (evicted is not null)
         {
-            Log.Warn($"[{session.Username}] Onceki oturum dusuruldu ({evicted.RemoteEndPoint}), yerini {session.RemoteEndPoint} aldi.");
+            Log.Warn($"[{session.Username}] Previous session evicted ({evicted.RemoteEndPoint}), replaced by {session.RemoteEndPoint}.");
             evicted.Dispose();
         }
 
@@ -60,7 +60,7 @@ public sealed class AgentRegistry
         return true;
     }
 
-    /// <summary>SOCKS5 client kimlik dogrulamasi.</summary>
+    /// <summary>SOCKS5 client authentication.</summary>
     public AgentSession? Authenticate(string username, string password)
     {
         lock (_gate)

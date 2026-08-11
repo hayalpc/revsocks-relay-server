@@ -4,7 +4,7 @@ using RevSocksRelay.Protocol;
 
 namespace RevSocksRelay.Server;
 
-/// <summary>SOCKS5 client'lari karsilar; her baglanti icin bir <see cref="Socks5Session"/> calistirir.</summary>
+/// <summary>Accepts SOCKS5 clients; runs a <see cref="Socks5Session"/> for each connection.</summary>
 public sealed class Socks5Listener
 {
     private readonly ServerConfig _config;
@@ -21,7 +21,7 @@ public sealed class Socks5Listener
     {
         var listener = new TcpListener(IPAddress.Parse(_config.Socks5ListenIp), _config.Socks5ListenPort);
         listener.Start();
-        Log.Info($"SOCKS5 dinleyicisi hazir: {_config.Socks5ListenIp}:{_config.Socks5ListenPort}");
+        Log.Info($"SOCKS5 listener ready: {_config.Socks5ListenIp}:{_config.Socks5ListenPort}");
 
         using var registration = ct.Register(listener.Stop);
 

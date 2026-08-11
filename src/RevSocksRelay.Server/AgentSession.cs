@@ -4,7 +4,7 @@ using RevSocksRelay.Protocol;
 namespace RevSocksRelay.Server;
 
 /// <summary>
-/// Kayitli bir agent: kalici kontrol kanali + o agent'a ait worker havuzu.
+/// A registered agent: a persistent control channel + that agent's worker pool.
 /// </summary>
 public sealed class AgentSession : IDisposable
 {
@@ -43,8 +43,8 @@ public sealed class AgentSession : IDisposable
     public long NextSessionId() => Interlocked.Increment(ref _sessionCounter);
 
     /// <summary>
-    /// Kontrol kanalini isletir: heartbeat gonderir, PING'lere yanit verir.
-    /// Agent olduysa okuma zaman asimina duser ve metot doner.
+    /// Runs the control channel: sends heartbeats, replies to PINGs.
+    /// If the agent dies, the read times out and the method returns.
     /// </summary>
     public async Task RunAsync()
     {
@@ -70,7 +70,7 @@ public sealed class AgentSession : IDisposable
                     break;
 
                 default:
-                    throw new InvalidDataException($"Kontrol kanalinda beklenmeyen frame: {frame.Type}");
+                    throw new InvalidDataException($"Unexpected frame on control channel: {frame.Type}");
             }
         }
     }
@@ -78,7 +78,7 @@ public sealed class AgentSession : IDisposable
     private async Task SafePingAsync()
     {
         try { await Control.SendAsync(FrameType.Ping, ct: _shutdown.Token).ConfigureAwait(false); }
-        catch { /* okuma dongusu zaten hatayi yakalar */ }
+        catch { /* the read loop already catches the error */ }
     }
 
     public void AddWorker(PooledWorker worker)
@@ -98,8 +98,8 @@ public sealed class AgentSession : IDisposable
     }
 
     /// <summary>
-    /// Havuzdan canli bir worker alir. Havuz bossa agent'tan yeni worker ister
-    /// ve <see cref="ServerConfig.WorkerWaitMs"/> kadar bekler.
+    /// Takes a live worker from the pool. If the pool is empty, requests a new worker
+    /// from the agent and waits up to <see cref="ServerConfig.WorkerWaitMs"/>.
     /// </summary>
     public async Task<PooledWorker?> AcquireWorkerAsync(CancellationToken ct)
     {
@@ -108,7 +108,7 @@ public sealed class AgentSession : IDisposable
         try { await Control.SendAsync(FrameType.Spawn, new SpawnRequest { Count = 1 }, ct).ConfigureAwait(false); }
         catch (Exception ex)
         {
-            Log.Debug($"[{Username}] SPAWN gonderilemedi: {ex.Message}");
+            Log.Debug($"[{Username}] Could not send SPAWN: {ex.Message}");
             return null;
         }
 
@@ -139,7 +139,7 @@ public sealed class AgentSession : IDisposable
                 return true;
             }
 
-            Log.Debug($"[{Username}] Havuzdaki olu worker atildi ({candidate.RemoteEndPoint}).");
+            Log.Debug($"[{Username}] Discarded dead worker from pool ({candidate.RemoteEndPoint}).");
             candidate.Dispose();
         }
 
@@ -151,7 +151,7 @@ public sealed class AgentSession : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
-        try { _shutdown.Cancel(); } catch { /* yoksay */ }
+        try { _shutdown.Cancel(); } catch { /* ignore */ }
         _pool.Writer.TryComplete();
 
         while (_pool.Reader.TryRead(out var worker))

@@ -9,7 +9,7 @@ public sealed class AgentProfile
     public string Username { get; set; } = "";
     public string Password { get; set; } = "";
 
-    /// <summary>Hedefe baglanirken bind edilecek yerel IP (cikis IP'si).</summary>
+    /// <summary>The local IP to bind to when connecting to the target (exit IP).</summary>
     public string ExitIp { get; set; } = "";
 }
 
@@ -19,28 +19,28 @@ public sealed class AgentConfig
     public int ServerPort { get; set; } = 7000;
 
     /// <summary>
-    /// Main server'a baglanirken bind edilecek yerel IP. Bos birakilirsa isletim
-    /// sisteminin yonlendirme tablosu karar verir.
+    /// The local IP to bind to when connecting to the main server. If left empty, the
+    /// operating system's routing table decides.
     ///
-    /// Tunelin tum trafigi bu arayuzden gecer; birden fazla internet baglantisi olan
-    /// bir makinede kotali hatta dusmesini engellemek icin acikca secilebilir.
-    /// Profillerdeki cikis IP'sinden bagimsizdir.
+    /// All tunnel traffic goes out through this interface; on a machine with multiple
+    /// internet connections it can be selected explicitly to avoid falling back to a
+    /// metered link. Independent of the exit IP in the profiles.
     /// </summary>
     public string? UplinkIp { get; set; }
 
-    /// <summary>Sunucudaki UseTls ayari ile ayni olmali.</summary>
+    /// <summary>Must match the UseTls setting on the server.</summary>
     public bool UseTls { get; set; }
 
     public bool SkipCertificateValidation { get; set; } = true;
 
-    /// <summary>Doluysa sunucu sertifikasinin SHA256 parmak izi bununla eslesmek zorunda.</summary>
+    /// <summary>If set, the server certificate's SHA256 thumbprint must match this.</summary>
     public string? PinnedThumbprint { get; set; }
 
     public List<AgentProfile> Profiles { get; set; } = new();
 
     /// <summary>
-    /// Tek dosya (single-file) yayinlamada AppContext.BaseDirectory exe'nin bulundugu
-    /// klasoru verir, gecici cikarim klasorunu degil; ayarlar exe'nin yaninda durur.
+    /// In a single-file publish, AppContext.BaseDirectory points to the folder where the
+    /// exe lives, not the temporary extraction folder; settings sit next to the exe.
     /// </summary>
     public static string DefaultPath => Path.Combine(AppContext.BaseDirectory, "agent.json");
 
@@ -57,7 +57,7 @@ public sealed class AgentConfig
         }
         catch
         {
-            // Bozuk config uygulamayi acilista oldurmesin.
+            // Don't let a corrupt config crash the app at startup.
         }
 
         return new AgentConfig();

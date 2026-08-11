@@ -1,0 +1,21 @@
+# Gradle / Android Studio build output — regenerated on every build, never committed
+.gradle/
+build/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# Machine-specific: contains the local SDK path
+/local.properties
+
+# IDE
+*.iml
+.idea/
+
+# Signing / artifacts
+*.apk
+*.aab
+*.keystore
+*.jks
+
+.DS_Store

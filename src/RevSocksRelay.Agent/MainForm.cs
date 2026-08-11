@@ -7,22 +7,22 @@ namespace RevSocksRelay.Agent;
 
 public sealed class MainForm : Form
 {
-    /// <summary>Tepsi ikonunun rengi ile anlatilan toplu durum.</summary>
+    /// <summary>Aggregate status conveyed by the tray icon color.</summary>
     private enum TrayState { Stopped, Connecting, Partial, Registered, Error }
 
     private readonly NotifyIcon _tray = new();
     private readonly ContextMenuStrip _trayMenu = new();
-    private readonly ToolStripMenuItem _trayShow = new("Pencereyi Goster");
-    private readonly ToolStripMenuItem _trayStart = new("Baslat");
-    private readonly ToolStripMenuItem _trayStop = new("Durdur");
-    private readonly ToolStripMenuItem _trayExit = new("Cikis");
+    private readonly ToolStripMenuItem _trayShow = new("Show Window");
+    private readonly ToolStripMenuItem _trayStart = new("Start");
+    private readonly ToolStripMenuItem _trayStop = new("Stop");
+    private readonly ToolStripMenuItem _trayExit = new("Exit");
     private readonly Dictionary<TrayState, Icon> _trayIcons = new();
 
     private bool _minimizeNoticeShown;
     private bool _exiting;
 
-    /// <summary>Uplink listesindeki "sistem karar versin" secenegi.</summary>
-    private const string AutomaticUplink = "Otomatik (sistem yonlendirmesi)";
+    /// <summary>The "let the system decide" option in the uplink list.</summary>
+    private const string AutomaticUplink = "Automatic (system routing)";
 
     private readonly TextBox _serverHost = new();
     private readonly NumericUpDown _serverPort = new();
@@ -66,14 +66,14 @@ public sealed class MainForm : Form
         WireEvents();
 
         _config = AgentConfig.Load();
-        RefreshIpList();      // ApplyConfigToUi'den once: uplink listesi dolu olmali
+        RefreshIpList();      // Before ApplyConfigToUi: the uplink list must be populated
         ApplyConfigToUi();
         LoadProfilesIntoGrid();
         UpdateButtons();
         UpdateTray();
     }
 
-    // ---------------------------------------------------------------- Tepsi
+    // ---------------------------------------------------------------- Tray
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -104,8 +104,8 @@ public sealed class MainForm : Form
     }
 
     /// <summary>
-    /// Durum rengini tasiyan bir daire cizer. Ikon dosyasi tasimamak icin calisma
-    /// aninda uretiliyor; her durum icin bir kez yapilip yeniden kullaniliyor.
+    /// Draws a circle carrying the status color. Generated at runtime so we don't
+    /// ship an icon file; built once per state and reused.
     /// </summary>
     private static Icon CreateStatusIcon(Color color)
     {
@@ -121,7 +121,7 @@ public sealed class MainForm : Form
             g.FillEllipse(fill, 3, 3, 26, 26);
             g.DrawEllipse(edge, 3, 3, 26, 26);
 
-            // Ust sol tarafa hafif bir parlaklik, kucuk boyutta daha okunakli duruyor.
+            // A subtle gloss on the upper left; reads better at small sizes.
             using var gloss = new SolidBrush(Color.FromArgb(60, 255, 255, 255));
             g.FillEllipse(gloss, 8, 7, 14, 9);
         }
@@ -155,7 +155,7 @@ public sealed class MainForm : Form
         if (!_running || _runners.Count == 0)
         {
             state = TrayState.Stopped;
-            detail = "durduruldu";
+            detail = "stopped";
         }
         else
         {
@@ -165,29 +165,29 @@ public sealed class MainForm : Form
             if (registered == _runners.Count)
             {
                 state = TrayState.Registered;
-                detail = $"{registered} profil kayitli";
+                detail = $"{registered} profiles registered";
             }
             else if (registered > 0)
             {
                 state = TrayState.Partial;
-                detail = $"{registered}/{_runners.Count} kayitli";
+                detail = $"{registered}/{_runners.Count} registered";
             }
             else if (failed == _runners.Count)
             {
                 state = TrayState.Error;
-                detail = "baglanti yok";
+                detail = "no connection";
             }
             else
             {
                 state = TrayState.Connecting;
-                detail = "baglaniyor";
+                detail = "connecting";
             }
         }
 
         _tray.Icon = _trayIcons[state];
         Icon = _trayIcons[state];
 
-        // NotifyIcon.Text 63 karakteri asamaz.
+        // NotifyIcon.Text cannot exceed 63 characters.
         string text = $"RevSocksRelay Agent - {detail}";
         _tray.Text = text.Length > 63 ? text[..60] + "..." : text;
 
@@ -204,16 +204,16 @@ public sealed class MainForm : Form
         {
             _minimizeNoticeShown = true;
             _tray.ShowBalloonTip(4000, "RevSocksRelay Agent",
-                "Arka planda calismaya devam ediyor. Geri acmak icin simgeye cift tikla, "
-                + "kapatmak icin sag tik > Cikis.",
+                "Still running in the background. Double-click the icon to reopen, "
+                + "or right-click > Exit to close.",
                 ToolTipIcon.Info);
         }
     }
 
     private void RestoreFromTray()
     {
-        // Once durumu duzelt, sonra goster: aksi halde pencere bir an
-        // simge durumunda gorunup sonra aciliyor.
+        // Fix the state first, then show: otherwise the window briefly appears
+        // minimized before opening.
         ShowInTaskbar = true;
         WindowState = FormWindowState.Normal;
         Show();
@@ -276,11 +276,11 @@ public sealed class MainForm : Form
             Margin = new Padding(0),
         };
 
-        flow.Controls.Add(new Label { Text = "Adres:", AutoSize = true, Margin = new Padding(0, 9, 4, 0) });
+        flow.Controls.Add(new Label { Text = "Address:", AutoSize = true, Margin = new Padding(0, 9, 4, 0) });
 
         _serverHost.Width = 260;
         _serverHost.Margin = new Padding(0, 5, 12, 0);
-        _serverHost.PlaceholderText = "proxy.alanadin.com";
+        _serverHost.PlaceholderText = "proxy.yourdomain.com";
         flow.Controls.Add(_serverHost);
 
         flow.Controls.Add(new Label { Text = "Port:", AutoSize = true, Margin = new Padding(0, 9, 4, 0) });
@@ -292,18 +292,18 @@ public sealed class MainForm : Form
         _serverPort.Margin = new Padding(0, 5, 20, 0);
         flow.Controls.Add(_serverPort);
 
-        _useTls.Text = "TLS kullan";
+        _useTls.Text = "Use TLS";
         _useTls.AutoSize = true;
         _useTls.Margin = new Padding(0, 8, 16, 0);
         flow.Controls.Add(_useTls);
 
-        _skipCertValidation.Text = "Sertifika dogrulamasini atla";
+        _skipCertValidation.Text = "Skip certificate validation";
         _skipCertValidation.AutoSize = true;
         _skipCertValidation.Checked = true;
         _skipCertValidation.Margin = new Padding(0, 8, 0, 0);
         flow.Controls.Add(_skipCertValidation);
 
-        // Ikinci satir: tunelin hangi yerel baglantidan gececegi.
+        // Second row: which local connection the tunnel goes out through.
         var uplinkRow = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -315,7 +315,7 @@ public sealed class MainForm : Form
 
         uplinkRow.Controls.Add(new Label
         {
-            Text = "Baglanti arayuzu:",
+            Text = "Network interface:",
             AutoSize = true,
             Margin = new Padding(0, 9, 4, 0),
         });
@@ -327,7 +327,7 @@ public sealed class MainForm : Form
 
         uplinkRow.Controls.Add(new Label
         {
-            Text = "Tunelin tum trafigi buradan gecer - kotali hatti secme.",
+            Text = "All tunnel traffic goes out through this - don't pick a metered link.",
             AutoSize = true,
             ForeColor = SystemColors.GrayText,
             Margin = new Padding(0, 9, 0, 0),
@@ -350,15 +350,15 @@ public sealed class MainForm : Form
             Margin = new Padding(0, 8, 0, 6),
         };
 
-        ConfigureButton(_addProfile, "Profil Ekle", 110);
-        ConfigureButton(_removeProfile, "Profil Sil", 110);
-        ConfigureButton(_refreshIps, "IP'leri Yenile", 120);
+        ConfigureButton(_addProfile, "Add Profile", 110);
+        ConfigureButton(_removeProfile, "Remove Profile", 110);
+        ConfigureButton(_refreshIps, "Refresh IPs", 120);
 
         var spacer = new Panel { Width = 30, Height = 1, Margin = new Padding(0) };
 
-        ConfigureButton(_start, "Baslat", 110);
-        ConfigureButton(_stop, "Durdur", 110);
-        ConfigureButton(_save, "Kaydet", 110);
+        ConfigureButton(_start, "Start", 110);
+        ConfigureButton(_stop, "Stop", 110);
+        ConfigureButton(_save, "Save", 110);
 
         _start.Font = new Font(_start.Font, FontStyle.Bold);
 
@@ -391,24 +391,24 @@ public sealed class MainForm : Form
         _grid.BackgroundColor = SystemColors.Window;
         _grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
 
-        _colEnabled.HeaderText = "Aktif";
+        _colEnabled.HeaderText = "Enabled";
         _colEnabled.Width = 50;
 
-        _colUsername.HeaderText = "Kullanici Adi";
+        _colUsername.HeaderText = "Username";
         _colUsername.Width = 150;
 
-        _colPassword.HeaderText = "Sifre";
+        _colPassword.HeaderText = "Password";
         _colPassword.Width = 150;
 
-        _colExitIp.HeaderText = "Cikis IP";
+        _colExitIp.HeaderText = "Exit IP";
         _colExitIp.Width = 190;
         _colExitIp.FlatStyle = FlatStyle.Flat;
 
-        _colPool.HeaderText = "Havuz";
+        _colPool.HeaderText = "Pool";
         _colPool.Width = 60;
         _colPool.ReadOnly = true;
 
-        _colStatus.HeaderText = "Durum";
+        _colStatus.HeaderText = "Status";
         _colStatus.ReadOnly = true;
         _colStatus.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         _colStatus.MinimumWidth = 200;
@@ -422,7 +422,7 @@ public sealed class MainForm : Form
     {
         var box = new GroupBox
         {
-            Text = "Kayit",
+            Text = "Log",
             Dock = DockStyle.Fill,
             Padding = new Padding(8, 4, 8, 8),
         };
@@ -448,20 +448,20 @@ public sealed class MainForm : Form
         _stop.Click += async (_, _) => await StopAllAsync();
         _save.Click += (_, _) => SaveConfig(showConfirmation: true);
 
-        // Kayitli bir IP artik makinede yoksa hucre degeri listede olmayabilir.
+        // A saved IP may no longer exist on the machine, so the cell value might not be in the list.
         _grid.DataError += (_, e) => e.ThrowException = false;
 
         _refreshTimer.Interval = 1000;
         _refreshTimer.Tick += (_, _) => RefreshRunnerColumns();
         _refreshTimer.Start();
 
-        // Simge durumuna kucultulunce gorev cubugundan cikip tepsiye insin.
+        // When minimized, drop from the taskbar into the tray.
         Resize += (_, _) =>
         {
             if (WindowState == FormWindowState.Minimized) MinimizeToTray();
         };
 
-        // Sol tik de cift tik da geri acsin; sag tik menuyu acar.
+        // Both left-click and double-click reopen; right-click opens the menu.
         _tray.MouseClick += (_, e) =>
         {
             if (e.Button == MouseButtons.Left) RestoreFromTray();
@@ -496,8 +496,8 @@ public sealed class MainForm : Form
             return;
         }
 
-        // Kayitli adres artik makinede olmayabilir; yine de secilebilir kalsin ki
-        // kullanici farkinda olmadan baska bir hatta dusmesin.
+        // The saved address may no longer exist on the machine; keep it selectable
+        // so the user doesn't unknowingly fall back to a different link.
         if (!_uplink.Items.Contains(ip)) _uplink.Items.Add(ip);
         _uplink.SelectedItem = ip;
     }
@@ -528,14 +528,14 @@ public sealed class MainForm : Form
             ? (_colExitIp.Items.Count > 0 ? _colExitIp.Items[0] : null)
             : profile.ExitIp;
         row.Cells[_colPool.Index].Value = "-";
-        row.Cells[_colStatus.Index].Value = "Durduruldu";
+        row.Cells[_colStatus.Index].Value = "Stopped";
     }
 
     private void RemoveSelectedRow()
     {
         if (_running)
         {
-            MessageBox.Show(this, "Once durdur.", "RevSocksRelay", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "Stop first.", "RevSocksRelay", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -547,7 +547,7 @@ public sealed class MainForm : Form
     {
         List<LocalAddress> addresses = LocalAddresses.List();
 
-        // Mevcut hucre degerlerini koru.
+        // Preserve the current cell values.
         var existing = new List<string>();
         foreach (DataGridViewRow row in _grid.Rows)
         {
@@ -562,7 +562,7 @@ public sealed class MainForm : Form
         foreach (string value in existing)
             EnsureIpItem(value);
 
-        // Baglanti arayuzu listesi de tazelensin, secim korunsun.
+        // Refresh the network interface list too, preserving the selection.
         string? selectedUplink = ReadUplink();
         _uplink.Items.Clear();
         _uplink.Items.Add(AutomaticUplink);
@@ -570,7 +570,7 @@ public sealed class MainForm : Form
             _uplink.Items.Add(address.Address);
         SelectUplink(selectedUplink);
 
-        AppendLog($"Yerel adresler: {string.Join(", ", addresses.Select(a => $"{a.Address} ({a.InterfaceName})"))}");
+        AppendLog($"Local addresses: {string.Join(", ", addresses.Select(a => $"{a.Address} ({a.InterfaceName})"))}");
     }
 
     private void EnsureIpItem(string? ip)
@@ -611,19 +611,19 @@ public sealed class MainForm : Form
         try
         {
             _config.Save();
-            AppendLog($"Ayarlar kaydedildi: {AgentConfig.DefaultPath}");
+            AppendLog($"Settings saved: {AgentConfig.DefaultPath}");
             if (showConfirmation)
-                MessageBox.Show(this, "Ayarlar kaydedildi.", "RevSocksRelay", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "Settings saved.", "RevSocksRelay", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)
         {
-            AppendLog($"Ayarlar kaydedilemedi: {ex.Message}");
+            AppendLog($"Failed to save settings: {ex.Message}");
             if (showConfirmation)
                 MessageBox.Show(this, ex.Message, "RevSocksRelay", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
-    // ------------------------------------------------------------- Calisma
+    // ------------------------------------------------------------- Runtime
 
     private void StartAll()
     {
@@ -633,18 +633,18 @@ public sealed class MainForm : Form
 
         if (string.IsNullOrWhiteSpace(_config.ServerHost))
         {
-            MessageBox.Show(this, "Main server adresi bos.", "RevSocksRelay", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, "Main server address is empty.", "RevSocksRelay", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
-        // Secili baglanti arayuzu makineden kalkmis olabilir; bind hatasini
-        // beklemek yerine simdi soyleyelim.
+        // The selected network interface may have been removed from the machine;
+        // report it now instead of waiting for the bind error.
         if (!string.IsNullOrWhiteSpace(_config.UplinkIp) &&
             !LocalAddresses.List().Any(a => a.Address == _config.UplinkIp))
         {
             var answer = MessageBox.Show(this,
-                $"Secili baglanti arayuzu ({_config.UplinkIp}) bu makinede bulunamadi.\n\n"
-                + "Yine de denensin mi? Hayir derseniz sistem yonlendirmesi kullanilir.",
+                $"The selected network interface ({_config.UplinkIp}) was not found on this machine.\n\n"
+                + "Try anyway? If you choose No, system routing will be used.",
                 "RevSocksRelay", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
 
             if (answer == DialogResult.Cancel) return;
@@ -652,14 +652,14 @@ public sealed class MainForm : Form
             {
                 _config.UplinkIp = null;
                 SelectUplink(null);
-                AppendLog("Baglanti arayuzu bulunamadi, sistem yonlendirmesine gecildi.");
+                AppendLog("Network interface not found, switched to system routing.");
             }
         }
 
         List<AgentProfile> active = _config.Profiles.Where(p => p.Enabled).ToList();
         if (active.Count == 0)
         {
-            MessageBox.Show(this, "Aktif profil yok.", "RevSocksRelay", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, "No active profile.", "RevSocksRelay", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -667,14 +667,14 @@ public sealed class MainForm : Form
         {
             if (string.IsNullOrWhiteSpace(profile.Username) || string.IsNullOrEmpty(profile.Password))
             {
-                MessageBox.Show(this, "Kullanici adi ve sifre bos birakilamaz.", "RevSocksRelay",
+                MessageBox.Show(this, "Username and password cannot be left empty.", "RevSocksRelay",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
             if (!IPAddress.TryParse(profile.ExitIp, out _))
             {
-                MessageBox.Show(this, $"'{profile.Username}' icin gecerli bir cikis IP secilmeli.", "RevSocksRelay",
+                MessageBox.Show(this, $"A valid exit IP must be selected for '{profile.Username}'.", "RevSocksRelay",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -684,7 +684,7 @@ public sealed class MainForm : Form
             .FirstOrDefault(g => g.Count() > 1);
         if (duplicate is not null)
         {
-            MessageBox.Show(this, $"'{duplicate.Key}' kullanici adi birden fazla profilde kullanilmis.", "RevSocksRelay",
+            MessageBox.Show(this, $"The username '{duplicate.Key}' is used in more than one profile.", "RevSocksRelay",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
@@ -700,7 +700,7 @@ public sealed class MainForm : Form
             bool enabled = row.Cells[_colEnabled.Index].Value is true;
             if (!enabled)
             {
-                row.Cells[_colStatus.Index].Value = "Pasif";
+                row.Cells[_colStatus.Index].Value = "Disabled";
                 row.Cells[_colPool.Index].Value = "-";
                 continue;
             }
@@ -719,7 +719,7 @@ public sealed class MainForm : Form
         SetEditingEnabled(false);
         UpdateButtons();
         UpdateTray();
-        AppendLog($"{_runners.Count} profil baslatildi.");
+        AppendLog($"{_runners.Count} profiles started.");
     }
 
     private async Task StopAllAsync()
@@ -727,7 +727,7 @@ public sealed class MainForm : Form
         if (!_running) return;
 
         _stop.Enabled = false;
-        AppendLog("Durduruluyor...");
+        AppendLog("Stopping...");
 
         await Task.WhenAll(_runners.Select(r => r.StopAsync())).ConfigureAwait(true);
 
@@ -743,7 +743,7 @@ public sealed class MainForm : Form
         foreach (DataGridViewRow row in _grid.Rows)
         {
             if (row.IsNewRow) continue;
-            row.Cells[_colStatus.Index].Value = "Durduruldu";
+            row.Cells[_colStatus.Index].Value = "Stopped";
             row.Cells[_colPool.Index].Value = "-";
             row.DefaultCellStyle.ForeColor = SystemColors.ControlText;
         }
@@ -752,7 +752,7 @@ public sealed class MainForm : Form
         SetEditingEnabled(true);
         UpdateButtons();
         UpdateTray();
-        AppendLog("Durduruldu.");
+        AppendLog("Stopped.");
     }
 
     private void OnRunnerStateChanged(ProfileRunner runner) => RunOnUi(() =>
@@ -791,12 +791,12 @@ public sealed class MainForm : Form
 
     private static string Describe(RunnerState state) => state switch
     {
-        RunnerState.Stopped => "Durduruldu",
-        RunnerState.Connecting => "Baglaniyor",
-        RunnerState.Registered => "Kayitli",
-        RunnerState.Reconnecting => "Yeniden baglanacak",
-        RunnerState.Rejected => "Reddedildi",
-        RunnerState.Error => "Hata",
+        RunnerState.Stopped => "Stopped",
+        RunnerState.Connecting => "Connecting",
+        RunnerState.Registered => "Registered",
+        RunnerState.Reconnecting => "Will reconnect",
+        RunnerState.Rejected => "Rejected",
+        RunnerState.Error => "Error",
         _ => state.ToString(),
     };
 
@@ -830,7 +830,7 @@ public sealed class MainForm : Form
         {
             _logBuffer.Clear();
             _logLines = 0;
-            _logBuffer.AppendLine("--- kayit temizlendi ---");
+            _logBuffer.AppendLine("--- log cleared ---");
         }
 
         _logBuffer.AppendLine($"{DateTime.Now:HH:mm:ss}  {message}");
@@ -851,8 +851,8 @@ public sealed class MainForm : Form
 
     private async void OnFormClosing(object? sender, FormClosingEventArgs e)
     {
-        // Profiller calisirken pencereyi kapatmak tuneli de oldurur. Bunun yerine
-        // tepsiye in; gercekten cikmak icin tepsi menusundeki "Cikis" var.
+        // Closing the window while profiles are running kills the tunnel too. Instead,
+        // drop to the tray; to actually quit, use "Exit" in the tray menu.
         if (_running && !_exiting && e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;

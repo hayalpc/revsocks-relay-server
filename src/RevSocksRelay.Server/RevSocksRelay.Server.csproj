@@ -12,8 +12,8 @@
   </PropertyGroup>
 
   <!--
-    Yayinlama: tek dosya, sikistirilmis, kendi kendine yeterli.
-    JSON source-generator kullanildigi icin trim guvenli.
+    Publish: single-file, compressed, self-contained.
+    Trimming is safe because a JSON source generator is used.
       dotnet publish -c Release -r linux-x64
   -->
   <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
@@ -24,7 +24,7 @@
     <TrimMode>full</TrimMode>
     <DebugType>none</DebugType>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <!-- Referans projelerin .pdb dosyalari cikti klasorune kopyalanmasin -->
+    <!-- Keep referenced projects' .pdb files out of the output folder -->
     <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
   </PropertyGroup>
 

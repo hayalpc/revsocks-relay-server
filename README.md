@@ -91,6 +91,10 @@ resolving it locally.
 Both are self-contained, single-file and compressed. No DLLs, no runtime, no config
 files sitting next to them — settings files are created on first run.
 
+The Android agent is built separately with Gradle — see [Android agent → Build](#build).
+Every push to `main` also builds all three components and attaches them to a GitHub
+Release automatically; see [Automated builds and releases](#automated-builds-and-releases).
+
 The server is additionally trimmed (70 MB → 13 MB). To make trimming safe, JSON
 serialization uses a source generator rather than reflection
 ([`ProtocolJsonContext`](src/RevSocksRelay.Protocol/Messages.cs)). The agent is not
@@ -173,6 +177,115 @@ when using SOCKS v5**. Credentials are prompted on first use.
 
 Authentication is mandatory — the relay rejects the `no-auth` method, because the
 username is what selects the route.
+
+---
+
+## 5. Android agent
+
+The Android agent speaks the same protocol as the desktop one, so the relay server needs
+no changes. Its reason to exist: **register over Wi-Fi while exiting through the mobile
+carrier**, giving you a carrier IP without any port forwarding on either side.
+
+```
+[Android phone]                        [Relay server]              [Client]
+ someone's Wi-Fi + own SIM
+
+ control + workers ── Wi-Fi ─────────>  :7000
+                                                             <──── SOCKS5 :1080
+ target connections ── cellular ─────>  the internet
+```
+
+Android lets several networks be active at once. The agent asks for the cellular network
+explicitly, which keeps mobile data up even while Wi-Fi is the default route, then binds
+each socket to the network it belongs to:
+
+```kotlin
+val request = NetworkRequest.Builder()
+    .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    .build()
+connectivity.requestNetwork(request, callback)   // holds the radio up
+
+val socket = cellularNetwork.socketFactory.createSocket()   // bypasses default routing
+```
+
+DNS is resolved through the same network (`Network.getAllByName`), so a cellular exit
+does not leak lookups onto the Wi-Fi resolver.
+
+> `bindProcessToNetwork()` would have been simpler but is process-wide — it cannot hold
+> two networks at once, which is exactly what this design needs.
+
+### Build
+
+```powershell
+cd android
+.\gradlew.bat assembleDebug
+```
+
+Output: `android/app/build/outputs/apk/debug/app-debug.apk`. Install with
+`adb install -r app-debug.apk` or copy it to the phone. Requires JDK 17+ (Android
+Studio's bundled JBR works) and Android SDK 36.
+
+For a distributable build, run `.\gradlew.bat assembleRelease` instead — the `release`
+variant is signed with the debug key (see
+[`app/build.gradle.kts`](android/app/build.gradle.kts)), so it installs without any
+signing setup. This is also what CI attaches to each release as
+`revsocks-relay-agent-android.apk` — see
+[Automated builds and releases](#automated-builds-and-releases).
+
+### Settings
+
+| Setting | Meaning |
+| --- | --- |
+| **Main server** | Relay host and port (`7000`) |
+| **Uplink network** | Which network carries the tunnel — Wi-Fi, mobile data, or automatic |
+| **Exit network** (per profile) | Which network reaches the target — mobile data, Wi-Fi, or automatic |
+| **Auto-start on boot** | Reconnects after a reboot |
+
+As on desktop, one profile is one `username:password`, and the client picks the exit by
+authenticating with that pair. You can run a Wi-Fi-exit profile and a cellular-exit
+profile side by side under different usernames.
+
+### Staying alive in the background
+
+Android fights long-running background work, so the app:
+
+- runs as a **foreground service** with an ongoing notification;
+- declares the `specialUse` service type. This is deliberate — `dataSync` is capped at
+  **6 hours per day** on Android 15 and would cut a permanent tunnel;
+- holds a partial wake lock while the tunnel is up;
+- offers a battery-optimisation exemption prompt, without which Doze can drop the tunnel;
+- optionally restarts itself after a reboot.
+
+Aggressive OEM task killers (Xiaomi, Huawei, Samsung and friends) still need the app
+whitelisted by hand in their own battery settings. No amount of code fixes that.
+
+### Verified on real hardware
+
+Tested on a Android 16 with both Wi-Fi and mobile data active at once,
+against the C# relay server:
+
+| Check | Result |
+| --- | --- |
+| Registered over Wi-Fi | Server saw the connection arrive from the phone's Wi-Fi address |
+| Exit bound to cellular |
+| Foreground service | Started with the `specialUse` type; system allowed it |
+| Pool + relay + auth | Same protocol as desktop, server unchanged |
+
+That IP split is the whole point: the phone stayed on Wi-Fi for the tunnel, but every
+proxied request left through the mobile network.
+
+### Costs and limits
+
+- **Mobile data pays for everything.** With a cellular exit, every proxied byte comes out
+  of your data plan. The Wi-Fi leg carries the same bytes but does not spare the SIM.
+- **Battery.** Holding the cellular radio up while Wi-Fi is connected keeps it from
+  sleeping deeply. Fine on a charger, noticeable in a pocket.
+- **No SIM1/SIM2 picker.** Most dual-SIM devices only run data on one subscription at a
+  time, and switching the default data SIM needs `MODIFY_PHONE_STATE`, a signature-level
+  permission unavailable to normal apps. The agent uses whichever SIM currently holds
+  mobile data; change it in Android's own settings.
+- **No TLS yet** on the Android agent — plain TCP, matching the server default.
 
 ---
 
@@ -359,6 +472,28 @@ dotnet publish src\RevSocksRelay.Agent\RevSocksRelay.Agent.csproj   -c Release -
 
 Single-file, compression and trimming settings live in a `PropertyGroup` that activates
 whenever a `RuntimeIdentifier` is supplied, so passing `-r` is enough to turn them on.
+
+---
+
+## Automated builds and releases
+
+[`.github/workflows/release.yml`](.github/workflows/release.yml) builds every component
+on each push to `main` (and on demand from the **Actions** tab) and publishes the results
+to the repository's **Releases** page.
+
+| Job | Runner | Produces |
+| --- | --- | --- |
+| Server | `ubuntu-latest` | `revsocks-relay-server-linux-x64`, `revsocks-relay-server-win-x64.exe` |
+| Agent | `windows-latest` | `RevSocksRelayAgent-win-x64.exe` |
+| Android | `ubuntu-latest` | `revsocks-relay-agent-android.apk` |
+
+The server is a console app and cross-compiles both runtimes on Linux; the WinForms agent
+needs a Windows toolchain, so it builds on a Windows runner; the Android APK is a
+`release` build signed with the debug key, so it needs no signing secrets.
+
+Each run creates a release tagged `build-<run-number>` against the pushed commit with all
+four files attached. The workflow authenticates with the built-in `GITHUB_TOKEN` — no
+extra configuration is required.
 
 ---
 

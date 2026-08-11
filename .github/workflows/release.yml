@@ -1,0 +1,156 @@
+name: Build & Release
+
+# Builds all three artifacts and publishes them to the repository's Releases page
+# on every push to `main`. Trigger it by hand from the Actions tab with the
+# "Run workflow" button as well.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# The final job creates a GitHub Release, which needs write access to contents.
+permissions:
+  contents: write
+
+# Don't let two pushes race to publish the same run number.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # -------------------------------------------------- Relay server (console)
+  # A plain console app, so it cross-compiles for both RIDs on a Linux runner.
+  server:
+    name: Server (linux-x64, win-x64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish linux-x64
+        run: >
+          dotnet publish src/RevSocksRelay.Server/RevSocksRelay.Server.csproj
+          -c Release -r linux-x64 -o out/linux-x64 --nologo
+
+      - name: Publish win-x64
+        run: >
+          dotnet publish src/RevSocksRelay.Server/RevSocksRelay.Server.csproj
+          -c Release -r win-x64 -o out/win-x64 --nologo
+
+      - name: Stage artifacts
+        run: |
+          mkdir -p dist
+          cp out/linux-x64/revsocks-relay-server     dist/revsocks-relay-server-linux-x64
+          cp out/win-x64/revsocks-relay-server.exe    dist/revsocks-relay-server-win-x64.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server
+          path: dist/*
+          if-no-files-found: error
+
+  # -------------------------------------------------------- Agent (WinForms)
+  # WinForms self-contained publish needs a Windows toolchain, so build on Windows.
+  agent:
+    name: Agent (win-x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish win-x64
+        run: >
+          dotnet publish src/RevSocksRelay.Agent/RevSocksRelay.Agent.csproj
+          -c Release -r win-x64 -o out/agent --nologo
+
+      - name: Stage artifact
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp out/agent/RevSocksRelayAgent.exe dist/RevSocksRelayAgent-win-x64.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent
+          path: dist/*
+          if-no-files-found: error
+
+  # --------------------------------------------------------- Android APK
+  # `release` build type is signed with the debug key (see app/build.gradle.kts),
+  # so the APK installs without any signing secrets.
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Build release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Stage artifact
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/revsocks-relay-agent-android.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/*
+          if-no-files-found: error
+
+  # ------------------------------------------------------------- Release
+  release:
+    name: Publish release
+    needs: [server, agent, android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Collect files
+        run: |
+          mkdir -p dist
+          find artifacts -type f -exec cp {} dist/ \;
+          ls -la dist
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="build-${{ github.run_number }}"
+          sha="${GITHUB_SHA::7}"
+          gh release create "$tag" dist/* \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Build ${{ github.run_number }} ($sha)" \
+            --notes "Automated build from \`$sha\` on \`${{ github.ref_name }}\`.
+
+          | Artifact | Runs on |
+          | --- | --- |
+          | \`revsocks-relay-server-linux-x64\` | Ubuntu VPS, self-contained |
+          | \`revsocks-relay-server-win-x64.exe\` | Windows, self-contained |
+          | \`RevSocksRelayAgent-win-x64.exe\` | Windows desktop agent |
+          | \`revsocks-relay-agent-android.apk\` | Android 8.0+ (API 26) |" \
+            --latest

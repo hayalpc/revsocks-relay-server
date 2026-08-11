@@ -16,8 +16,8 @@ public enum RunnerState
 }
 
 /// <summary>
-/// Tek bir profili (username + password + cikis IP) isletir: kalici kontrol
-/// baglantisi, kopmada yeniden baglanma ve worker havuzunun beslenmesi.
+/// Runs a single profile (username + password + exit IP): a persistent control
+/// connection, reconnection on drop, and feeding of the worker pool.
 /// </summary>
 public sealed class ProfileRunner
 {
@@ -64,18 +64,18 @@ public sealed class ProfileRunner
 
         if (cts is null) return;
 
-        try { cts.Cancel(); } catch { /* yoksay */ }
+        try { cts.Cancel(); } catch { /* ignore */ }
 
         if (loop is not null)
         {
             try { await loop.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
-            catch { /* zorla kapaniyoruz */ }
+            catch { /* forcing shutdown */ }
         }
 
         cts.Dispose();
         _cts = null;
         _loop = null;
-        SetState(RunnerState.Stopped, "Durduruldu");
+        SetState(RunnerState.Stopped, "Stopped");
     }
 
     private async Task RunAsync(CancellationToken ct)
@@ -86,11 +86,11 @@ public sealed class ProfileRunner
         {
             try
             {
-                SetState(RunnerState.Connecting, $"{_config.ServerHost}:{_config.ServerPort} baglaniliyor...");
+                SetState(RunnerState.Connecting, $"connecting to {_config.ServerHost}:{_config.ServerPort}...");
                 await ConnectAndServeAsync(ct).ConfigureAwait(false);
                 attempt = 0;
                 if (!ct.IsCancellationRequested)
-                    Emit("Kontrol baglantisi kapandi.");
+                    Emit("Control connection closed.");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -99,26 +99,26 @@ public sealed class ProfileRunner
             catch (RegistrationRejectedException ex)
             {
                 SetState(RunnerState.Rejected, ex.Message);
-                Emit($"Kayit reddedildi: {ex.Message}");
-                attempt = 5; // uzun bekleme; sorun kendiliginden duzelmez
+                Emit($"Registration rejected: {ex.Message}");
+                attempt = 5; // long wait; the problem won't fix itself
             }
             catch (Exception ex)
             {
                 SetState(RunnerState.Error, ex.Message);
-                Emit($"Hata: {ex.Message}");
+                Emit($"Error: {ex.Message}");
             }
 
             if (ct.IsCancellationRequested) break;
 
             attempt++;
             var delay = TimeSpan.FromSeconds(Math.Min(30, Math.Pow(2, Math.Min(attempt, 5))));
-            SetState(RunnerState.Reconnecting, $"{delay.TotalSeconds:0} sn sonra tekrar denenecek");
+            SetState(RunnerState.Reconnecting, $"retrying in {delay.TotalSeconds:0} s");
 
             try { await Task.Delay(delay, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { break; }
         }
 
-        SetState(RunnerState.Stopped, "Durduruldu");
+        SetState(RunnerState.Stopped, "Stopped");
     }
 
     private async Task ConnectAndServeAsync(CancellationToken ct)
@@ -136,17 +136,17 @@ public sealed class ProfileRunner
         Frame reply = await control.ReceiveAsync(TimeSpan.FromSeconds(20), ct).ConfigureAwait(false);
 
         if (reply.Type == FrameType.Rejected)
-            throw new RegistrationRejectedException(reply.Json<Rejected>()?.Reason ?? "bilinmeyen sebep");
+            throw new RegistrationRejectedException(reply.Json<Rejected>()?.Reason ?? "unknown reason");
 
         if (reply.Type != FrameType.Accepted)
-            throw new InvalidDataException($"Kayit sirasinda beklenmeyen frame: {reply.Type}");
+            throw new InvalidDataException($"Unexpected frame during registration: {reply.Type}");
 
         var accepted = reply.JsonRequired<Accepted>();
         _poolTarget = Math.Max(1, accepted.PoolSize);
         int heartbeat = Math.Max(5, accepted.HeartbeatSeconds);
 
-        SetState(RunnerState.Registered, $"Kayitli - cikis {Profile.ExitIp}");
-        Emit($"Kaydolundu. Havuz hedefi: {_poolTarget}, heartbeat: {heartbeat} sn");
+        SetState(RunnerState.Registered, $"Registered - exit {Profile.ExitIp}");
+        Emit($"Registered. Pool target: {_poolTarget}, heartbeat: {heartbeat} s");
 
         using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task filler = Task.Run(() => PoolFillerAsync(sessionCts.Token));
@@ -176,19 +176,19 @@ public sealed class ProfileRunner
                     }
 
                     default:
-                        throw new InvalidDataException($"Kontrol kanalinda beklenmeyen frame: {frame.Type}");
+                        throw new InvalidDataException($"Unexpected frame on control channel: {frame.Type}");
                 }
             }
         }
         finally
         {
             sessionCts.Cancel();
-            try { await filler.ConfigureAwait(false); } catch { /* yoksay */ }
+            try { await filler.ConfigureAwait(false); } catch { /* ignore */ }
             Volatile.Write(ref _idleWorkers, 0);
         }
     }
 
-    /// <summary>Havuzu <see cref="_poolTarget"/> seviyesinde tutar.</summary>
+    /// <summary>Keeps the pool at the <see cref="_poolTarget"/> level.</summary>
     private async Task PoolFillerAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -224,16 +224,16 @@ public sealed class ProfileRunner
                 Password = Profile.Password,
             }, ct).ConfigureAwait(false);
 
-            // Is gelene kadar sinirsiz bekle. Sunucu bu kanali havuzda tutuyor.
+            // Wait indefinitely until work arrives. The server keeps this channel in the pool.
             Frame frame = await connection.ReceiveAsync(ct).ConfigureAwait(false);
 
-            // Havuzdan cikti; yerine yenisi acilsin.
+            // Left the pool; open a new one to replace it.
             Interlocked.Decrement(ref _idleWorkers);
             countedIdle = false;
             ReleasePoolSignal();
 
             if (frame.Type != FrameType.Task)
-                throw new InvalidDataException($"Worker kanalinda beklenmeyen frame: {frame.Type}");
+                throw new InvalidDataException($"Unexpected frame on worker channel: {frame.Type}");
 
             Interlocked.Increment(ref _sessionCount);
             await HandleTaskAsync(connection, frame.JsonRequired<TaskRequest>(), ct).ConfigureAwait(false);
@@ -243,7 +243,7 @@ public sealed class ProfileRunner
         {
             Emit($"Worker: {ex.Message}");
 
-            // Sunucu erisilemiyorsa surekli yeniden deneme dongusune girmeyelim.
+            // If the server is unreachable, avoid a tight retry loop.
             if (countedIdle)
             {
                 try { await Task.Delay(1000, ct).ConfigureAwait(false); }
@@ -265,14 +265,14 @@ public sealed class ProfileRunner
 
     private void ReleasePoolSignal()
     {
-        try { _poolSignal.Release(); } catch (SemaphoreFullException) { /* yoksay */ }
+        try { _poolSignal.Release(); } catch (SemaphoreFullException) { /* ignore */ }
     }
 
     private async Task HandleTaskAsync(FramedConnection connection, TaskRequest request, CancellationToken ct)
     {
         if (!IPAddress.TryParse(Profile.ExitIp, out IPAddress? exitIp))
         {
-            await FailAsync(connection, Socks5.RepGeneralFailure, $"Gecersiz cikis IP: {Profile.ExitIp}", ct).ConfigureAwait(false);
+            await FailAsync(connection, Socks5.RepGeneralFailure, $"Invalid exit IP: {Profile.ExitIp}", ct).ConfigureAwait(false);
             return;
         }
 
@@ -293,7 +293,7 @@ public sealed class ProfileRunner
         {
             string family = exitIp.AddressFamily == AddressFamily.InterNetworkV6 ? "IPv6" : "IPv4";
             await FailAsync(connection, Socks5.RepHostUnreachable,
-                $"{request.Host} icin {family} adresi bulunamadi", ct).ConfigureAwait(false);
+                $"No {family} address found for {request.Host}", ct).ConfigureAwait(false);
             return;
         }
 
@@ -326,7 +326,7 @@ public sealed class ProfileRunner
         if (target is null)
         {
             await FailAsync(connection, MapSocksCode(lastError),
-                $"{request.Host}:{request.Port} - {lastError?.Message ?? "baglanilamadi"}", ct).ConfigureAwait(false);
+                $"{request.Host}:{request.Port} - {lastError?.Message ?? "could not connect"}", ct).ConfigureAwait(false);
             return;
         }
 
@@ -340,7 +340,7 @@ public sealed class ProfileRunner
                 BndPort = local.Port,
             }, ct).ConfigureAwait(false);
 
-            Emit($"{request.Host}:{request.Port} -> baglandi ({local.Address})");
+            Emit($"{request.Host}:{request.Port} -> connected ({local.Address})");
 
             using var targetStream = new NetworkStream(target, ownsSocket: false);
             await Relay.RunAsync(
@@ -364,7 +364,7 @@ public sealed class ProfileRunner
                 Message = message,
             }, ct).ConfigureAwait(false);
         }
-        catch { /* baglanti zaten kopmus olabilir */ }
+        catch { /* the connection may already be down */ }
     }
 
     private static byte MapSocksCode(Exception? error) => error switch

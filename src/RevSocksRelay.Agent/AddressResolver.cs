@@ -6,9 +6,9 @@ namespace RevSocksRelay.Agent;
 internal static class AddressResolver
 {
     /// <summary>
-    /// Host adini cozer ve sonuclari verilen adres ailesine gore filtreler.
-    /// Belirli bir yerel IP'ye bind edilmis soket, farkli bir adres ailesindeki
-    /// hedefe baglanamaz; bu yuzden filtreleme sart.
+    /// Resolves the host name and filters the results by the given address family.
+    /// A socket bound to a specific local IP cannot connect to a target in a different
+    /// address family, so filtering is mandatory.
     /// </summary>
     public static async Task<IPAddress[]> ResolveAsync(string host, AddressFamily family, CancellationToken ct)
     {

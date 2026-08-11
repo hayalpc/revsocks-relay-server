@@ -4,11 +4,12 @@ using RevSocksRelay.Protocol;
 namespace RevSocksRelay.Server;
 
 /// <summary>
-/// Havuzda bekleyen bir agent veri kanali.
+/// An agent data channel waiting in the pool.
 ///
-/// Park halindeyken tek sahip <see cref="MonitorLoopAsync"/>'dir; bu dongu okuma
-/// yaparak baglantinin oldugunu (EOF) anlar. Is atandiginda gelen ilk frame
-/// kanala yazilir ve dongu okumayi birakir, boylece ham relay ile yaris olmaz.
+/// While parked, its sole owner is <see cref="MonitorLoopAsync"/>; that loop reads
+/// to detect that the connection has died (EOF). When work is assigned, the first
+/// incoming frame is written to the channel and the loop stops reading, so there's no
+/// race with the raw relay.
 /// </summary>
 public sealed class PooledWorker : IDisposable
 {
@@ -41,12 +42,12 @@ public sealed class PooledWorker : IDisposable
 
             if (Volatile.Read(ref _assigned) == 1)
             {
-                // Is atamasina verilen yanit. Yaz ve okumayi birak.
+                // The reply to a work assignment. Write it and stop reading.
                 _inbound.Writer.TryWrite(frame);
             }
             else
             {
-                // Park halindeki bir worker veri gondermemeli.
+                // A parked worker shouldn't be sending data.
                 _dead = true;
             }
         }
@@ -61,8 +62,8 @@ public sealed class PooledWorker : IDisposable
     }
 
     /// <summary>
-    /// Worker'a is verir ve TaskOk/TaskFail yanitini dondurur. Donusten sonra
-    /// <see cref="FramedConnection.Stream"/> ham aktarim icin kullanilabilir.
+    /// Assigns work to the worker and returns the TaskOk/TaskFail reply. After returning,
+    /// <see cref="FramedConnection.Stream"/> can be used for raw transfer.
     /// </summary>
     public async Task<Frame> AssignAsync(TaskRequest request, TimeSpan timeout, CancellationToken ct)
     {
@@ -80,15 +81,15 @@ public sealed class PooledWorker : IDisposable
         catch (ChannelClosedException)
         {
             _dead = true;
-            throw new IOException("Worker baglantisi is atamasi sirasinda kapandi.");
+            throw new IOException("The worker connection closed during work assignment.");
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             _dead = true;
-            throw new TimeoutException("Agent is atamasina zamaninda yanit vermedi.");
+            throw new TimeoutException("The agent did not respond to the work assignment in time.");
         }
 
-        // Monitor dongusu frame'i yazdiktan hemen sonra cikar; stream artik cagirana ait.
+        // The monitor loop exits right after writing the frame; the stream now belongs to the caller.
         await _monitor.ConfigureAwait(false);
         return frame;
     }

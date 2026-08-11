@@ -7,8 +7,8 @@ using RevSocksRelay.Protocol;
 namespace RevSocksRelay.Server;
 
 /// <summary>
-/// Agent baglantilarini karsilar. Ilk frame baglantinin rolunu belirler:
-/// HelloControl -> kalici kontrol kanali, HelloWorker -> havuza park edilecek veri kanali.
+/// Accepts agent connections. The first frame determines the connection's role:
+/// HelloControl -> persistent control channel, HelloWorker -> data channel to be parked in the pool.
 /// </summary>
 public sealed class RelayListener
 {
@@ -27,7 +27,7 @@ public sealed class RelayListener
     {
         var listener = new TcpListener(IPAddress.Parse(_config.RelayListenIp), _config.RelayListenPort);
         listener.Start();
-        Log.Info($"Agent dinleyicisi hazir: {_config.RelayListenIp}:{_config.RelayListenPort} (TLS: {(_config.UseTls ? "acik" : "kapali")})");
+        Log.Info($"Agent listener ready: {_config.RelayListenIp}:{_config.RelayListenPort} (TLS: {(_config.UseTls ? "on" : "off")})");
 
         using var registration = ct.Register(listener.Stop);
 
@@ -79,30 +79,30 @@ public sealed class RelayListener
             switch (hello.Type)
             {
                 case FrameType.HelloControl:
-                    handedOff = true; // sahiplik AgentSession'a geciyor
+                    handedOff = true; // ownership passes to AgentSession
                     await HandleControlAsync(connection, hello.JsonRequired<HelloControl>(), remote).ConfigureAwait(false);
                     break;
 
                 case FrameType.HelloWorker:
-                    handedOff = true; // sahiplik havuza geciyor
+                    handedOff = true; // ownership passes to the pool
                     HandleWorker(connection, hello.JsonRequired<HelloWorker>(), remote);
                     break;
 
                 default:
-                    Log.Warn($"{remote} gecersiz ilk frame gonderdi: {hello.Type}");
+                    Log.Warn($"{remote} sent an invalid first frame: {hello.Type}");
                     break;
             }
         }
         catch (Exception ex)
         {
-            Log.Debug($"{remote} agent handshake hatasi: {ex.Message}");
+            Log.Debug($"{remote} agent handshake error: {ex.Message}");
         }
         finally
         {
             if (!handedOff)
             {
                 if (connection is not null) connection.Dispose();
-                else { try { socket.Dispose(); } catch { /* yoksay */ } }
+                else { try { socket.Dispose(); } catch { /* ignore */ } }
             }
         }
     }
@@ -113,9 +113,9 @@ public sealed class RelayListener
 
         if (!_registry.TryRegister(session, out string? reason))
         {
-            Log.Warn($"{remote} kaydi reddedildi (user='{hello.Username}'): {reason}");
+            Log.Warn($"{remote} registration rejected (user='{hello.Username}'): {reason}");
             try { await connection.SendAsync(FrameType.Rejected, new Rejected { Reason = reason! }).ConfigureAwait(false); }
-            catch { /* yoksay */ }
+            catch { /* ignore */ }
             session.Dispose();
             return;
         }
@@ -128,19 +128,19 @@ public sealed class RelayListener
                 HeartbeatSeconds = _config.HeartbeatSeconds,
             }).ConfigureAwait(false);
 
-            Log.Info($"[{session.Username}] Agent kaydoldu - {remote}, cikis IP {session.ExitIp}");
+            Log.Info($"[{session.Username}] Agent registered - {remote}, exit IP {session.ExitIp}");
 
             await session.RunAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            Log.Debug($"[{session.Username}] Kontrol kanali kapandi: {ex.Message}");
+            Log.Debug($"[{session.Username}] Control channel closed: {ex.Message}");
         }
         finally
         {
             _registry.Remove(session);
             session.Dispose();
-            Log.Info($"[{session.Username}] Agent baglantisi sonlandi ({remote}).");
+            Log.Info($"[{session.Username}] Agent connection ended ({remote}).");
         }
     }
 
@@ -149,7 +149,7 @@ public sealed class RelayListener
         AgentSession? session = _registry.Authenticate(hello.Username, hello.Password);
         if (session is null)
         {
-            Log.Warn($"{remote} worker kimlik dogrulamasi basarisiz (user='{hello.Username}').");
+            Log.Warn($"{remote} worker authentication failed (user='{hello.Username}').");
             connection.Dispose();
             return;
         }
@@ -158,6 +158,6 @@ public sealed class RelayListener
         worker.StartMonitor();
         session.AddWorker(worker);
 
-        Log.Debug($"[{session.Username}] Worker havuza eklendi ({remote}), havuz={session.PooledWorkerCount}");
+        Log.Debug($"[{session.Username}] Worker added to pool ({remote}), pool={session.PooledWorkerCount}");
     }
 }

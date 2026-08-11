@@ -11,7 +11,7 @@ public readonly record struct LocalAddress(string Address, string InterfaceName)
 
 public static class LocalAddresses
 {
-    /// <summary>Cikis IP'si olarak secilebilecek yerel adresleri listeler.</summary>
+    /// <summary>Lists the local addresses that can be selected as an exit IP.</summary>
     public static List<LocalAddress> List()
     {
         var result = new List<LocalAddress>();
@@ -28,7 +28,7 @@ public static class LocalAddresses
                 if (IPAddress.IsLoopback(ip)) continue;
                 if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6Multicast) continue;
 
-                // APIPA adresleri kullanilabilir bir cikis noktasi degil.
+                // APIPA addresses are not a usable exit point.
                 if (ip.AddressFamily == AddressFamily.InterNetwork &&
                     ip.GetAddressBytes() is [169, 254, _, _]) continue;
 
@@ -37,7 +37,7 @@ public static class LocalAddresses
         }
 
         return result
-            .OrderBy(a => a.Address.Contains(':'))   // once IPv4
+            .OrderBy(a => a.Address.Contains(':'))   // IPv4 first
             .ThenBy(a => a.Address, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }

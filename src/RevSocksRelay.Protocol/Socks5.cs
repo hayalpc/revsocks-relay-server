@@ -1,6 +1,6 @@
 ﻿namespace RevSocksRelay.Protocol;
 
-/// <summary>RFC 1928 / RFC 1929 sabitleri.</summary>
+/// <summary>RFC 1928 / RFC 1929 constants.</summary>
 public static class Socks5
 {
     public const byte Version = 0x05;

@@ -4,8 +4,8 @@ using System.Security.Cryptography.X509Certificates;
 namespace RevSocksRelay.Server;
 
 /// <summary>
-/// TLS opsiyoneldir (ServerConfig.UseTls). Kapaliyken hic devreye girmez.
-/// Acikken gercek bir .pfx verilebilir, verilmezse self-signed uretilir.
+/// TLS is optional (ServerConfig.UseTls). When off, it never kicks in.
+/// When on, a real .pfx can be provided; if not, a self-signed one is generated.
 /// </summary>
 public static class TlsProvider
 {
@@ -20,7 +20,7 @@ public static class TlsProvider
         if (File.Exists(path))
         {
             var loaded = X509CertificateLoader.LoadPkcs12FromFile(path, password);
-            Log.Info($"TLS sertifikasi yuklendi: {path} (SHA256 {loaded.GetCertHashString(HashAlgorithmName.SHA256)})");
+            Log.Info($"TLS certificate loaded: {path} (SHA256 {loaded.GetCertHashString(HashAlgorithmName.SHA256)})");
             return loaded;
         }
 
@@ -41,15 +41,15 @@ public static class TlsProvider
         try
         {
             File.WriteAllBytes(path, pfx);
-            Log.Info($"Self-signed TLS sertifikasi uretildi: {path}");
+            Log.Info($"Self-signed TLS certificate generated: {path}");
         }
         catch (Exception ex)
         {
-            Log.Warn($"Sertifika diske yazilamadi ({ex.Message}); bellekte kullanilacak.");
+            Log.Warn($"Could not write certificate to disk ({ex.Message}); it will be used from memory.");
         }
 
         var cert = X509CertificateLoader.LoadPkcs12(pfx, password);
-        Log.Info($"Sertifika parmak izi (SHA256): {cert.GetCertHashString(HashAlgorithmName.SHA256)}");
+        Log.Info($"Certificate thumbprint (SHA256): {cert.GetCertHashString(HashAlgorithmName.SHA256)}");
         return cert;
     }
 }
